@@ -7,7 +7,7 @@ use crate::session_end;
 use crate::win32::{is_shown, show, SW_HIDE, SW_SHOW, SW_SHOWNA, SW_SHOWNOACTIVATE};
 use magnolia::log;
 use magnolia::ui::{App, Stopped};
-use tao::dpi::LogicalSize;
+use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
@@ -103,6 +103,10 @@ pub fn build_app_icon() -> Option<Icon> {
     Icon::from_rgba(rgba, info.width, info.height).ok()
 }
 
+fn initial_size(screen: LogicalSize<f64>) -> LogicalSize<f64> {
+    LogicalSize::new((screen.width * 0.9).min(1409.0), (screen.height * 0.9).min(848.0))
+}
+
 /// Show the page of `app` until the window is closed. That ends the process, once the patcher is stopped:
 /// the window is gone at once, but comes back when it can't be, or when Magnolia is started again meanwhile.
 pub fn run(app: App) -> ! {
@@ -111,13 +115,20 @@ pub fn run(app: App) -> ! {
 
     let mut wb = WindowBuilder::new()
         .with_title("SkinLabs")
-        .with_inner_size(LogicalSize::new(1140.0, 780.0))
         .with_min_inner_size(LogicalSize::new(720.0, 520.0))
         .with_theme(Some(Theme::Dark))
         .with_decorations(false)
         .with_transparent(true)
         .with_undecorated_shadow(true)
         .with_window_classname(WINDOW_CLASS);
+    if let Some(monitor) = event_loop.primary_monitor() {
+        let screen = monitor.size().to_logical(monitor.scale_factor());
+        let size = initial_size(screen);
+        wb = wb.with_inner_size(size).with_position(LogicalPosition::new(
+            (screen.width - size.width) / 2.0,
+            (screen.height - size.height) / 2.0,
+        ));
+    }
     if let Some(icon) = build_app_icon() {
         wb = wb.with_window_icon(Some(icon));
     }
@@ -308,6 +319,12 @@ pub fn run(app: App) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_opens_at_the_requested_size_and_fits_smaller_screens() {
+        assert_eq!(initial_size(LogicalSize::new(1920.0, 1080.0)), LogicalSize::new(1409.0, 848.0));
+        assert_eq!(initial_size(LogicalSize::new(1280.0, 720.0)), LogicalSize::new(1152.0, 648.0));
+    }
 
     /// Every message the page sends is understood.
     #[test]
