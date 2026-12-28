@@ -28,6 +28,14 @@ jobs:
           cargo build --release --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target\release\magnolia.exe SkinLabs.exe
+      - name: It asks for an administrator, and opens
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path SkinLabs.exe -Pattern 'level="requireAdministrator"' -Quiet)) { throw "no manifest" }
+          $app = Start-Process .\SkinLabs.exe -PassThru
+          Start-Sleep 12
+          if ($app.HasExited) { throw "closed by itself: $($app.ExitCode)" }
+          Stop-Process $app
       - name: Publish
         shell: bash
         env:
