@@ -1,6 +1,6 @@
 # SkinLabs
 
-[![CI](https://github.com/Miyzuu/SkinLabs/actions/workflows/ci.yml/badge.svg)](https://github.com/Miyzuu/SkinLabs/actions/workflows/ci.yml) · [Site](https://miyzuu.github.io/SkinLabs/) · [Baixar](https://github.com/Miyzuu/SkinLabs/releases/latest/download/SkinLabs.exe)
+[![CI](https://github.com/Miyzuu/SkinLabs/actions/workflows/ci.yml/badge.svg)](https://github.com/Miyzuu/SkinLabs/actions/workflows/ci.yml) · [Site](https://miyzuu.github.io/SkinLabs/) · [Baixar](https://github.com/Miyzuu/SkinLabs/releases/latest/download/SkinLabs-Instalador.exe)
 
 App em Rust para Windows que põe skins customizadas da comunidade (`.fantome`, `.modpkg`) na seleção de campeões do League of Legends, como se fossem mais uma skin do campeão. Skins pagas da Riot ficam fora do escopo.
 
@@ -14,14 +14,14 @@ App em Rust para Windows que põe skins customizadas da comunidade (`.fantome`, 
 - **Backup** opcional no Google Drive, depois de configurar as credenciais.
 
 ## Instalar
-1. Baixe o `SkinLabs.exe` na [última versão](https://github.com/Miyzuu/SkinLabs/releases/latest) e guarde numa pasta sua, como `C:\Users\você\SkinLabs`. Não precisa de instalador. Windows 10 ou 11.
-2. Abra. O Windows pede permissão de administrador, e pode avisar que o editor é desconhecido: o app ainda não tem assinatura digital.
+1. Baixe o [SkinLabs-Instalador.exe](https://github.com/Miyzuu/SkinLabs/releases/latest/download/SkinLabs-Instalador.exe). Windows 10 ou 11. Para usar sem instalar, baixe o `SkinLabs.exe` na [página da versão](https://github.com/Miyzuu/SkinLabs/releases/latest).
+2. Abra e instale. O Windows pede permissão de administrador, e pode avisar que o editor é desconhecido: o app ainda não tem assinatura digital.
 3. Aceite o termo e adicione as skins. Em **Plugins**, ligue **Carregar plugins no LoL** e reinicie o cliente.
 4. Trave o campeão e escolha a skin no carrossel. Perto do fim da contagem a troca trava.
 
 O X esconde o app na bandeja; **Sair** devolve os arquivos originais do jogo. Uma custom só aparece sobre as skins oficiais para as quais foi feita; o app escolhe a certa. Quando sai versão nova, o app avisa, baixa, confere e reabre atualizado.
 
-Antes de apagar o app, desligue **Carregar plugins no LoL** e saia por **Sair**. Sem isso, o cliente do LoL pode não abrir.
+Para remover, use os aplicativos instalados do Windows: ele devolve os arquivos do jogo e desliga os plugins antes. Se você usa o `SkinLabs.exe` sem instalar, desligue **Carregar plugins no LoL** e saia por **Sair** antes de apagar o arquivo. Sem isso, o cliente do LoL pode não abrir.
 
 ## Compilar
 Rust 1.88 ou mais novo e as ferramentas C++ do Visual Studio.

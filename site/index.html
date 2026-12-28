@@ -40,7 +40,7 @@
       <h1>Sua skin custom <span>no carrossel do LoL</span></h1>
       <p class="sub">Habilite a skin na biblioteca e escolha na seleção de campeões, junto das que você já tem.</p>
       <div class="acoes">
-        <a class="botao" href="https://github.com/Miyzuu/SkinLabs/releases/latest/download/SkinLabs.exe">
+        <a class="botao" href="https://github.com/Miyzuu/SkinLabs/releases/latest/download/SkinLabs-Instalador.exe">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
           Baixar para Windows
         </a>
@@ -86,13 +86,13 @@
       <details><summary>Outros jogadores veem a minha skin?</summary><p>Não. A mudança existe só no seu computador.</p></details>
       <details><summary>Por que o Windows mostra um aviso ao abrir?</summary><p>O app ainda não tem assinatura digital, então o Windows pode dizer que o editor é desconhecido. O código é público, e cada versão é compilada pelo próprio GitHub.</p></details>
       <details><summary>Por que ele pede administrador?</summary><p>Para ligar os plugins no cliente do LoL sem pedir permissão a cada mudança. Por causa disso, o Windows não deixa arrastar arquivos do Explorador para o app: use o botão Adicionar skin.</p></details>
-      <details><summary>Como removo?</summary><p>Desligue “Carregar plugins no LoL” na aba Plugins, saia pelo menu do perfil e apague o arquivo. Sem desligar antes, o cliente do LoL pode não abrir.</p></details>
+      <details><summary>Como removo?</summary><p>Pelos aplicativos instalados do Windows, como qualquer outro. O SkinLabs devolve os arquivos originais do jogo, desliga os plugins do cliente e pergunta se você quer apagar a biblioteca.</p></details>
     </div>
   </section>
 
   <section class="final" aria-labelledby="t-final">
     <h2 id="t-final">Leve a sua biblioteca para a próxima partida</h2>
-    <a class="botao" href="https://github.com/Miyzuu/SkinLabs/releases/latest/download/SkinLabs.exe">Baixar para Windows</a>
+    <a class="botao" href="https://github.com/Miyzuu/SkinLabs/releases/latest/download/SkinLabs-Instalador.exe">Baixar para Windows</a>
   </section>
 </main>
 
@@ -103,7 +103,7 @@
 <script>
   // A versão e o tamanho vêm da publicação mais nova. Sem resposta, fica o texto da página.
   fetch('https://api.github.com/repos/Miyzuu/SkinLabs/releases/latest').then(r => r.ok ? r.json() : null).then(v => {
-    const exe = v?.assets.find(a => a.name === 'SkinLabs.exe');
+    const exe = v?.assets.find(a => a.name === 'SkinLabs-Instalador.exe');
     if (exe) document.getElementById('versao').textContent = `Versão ${v.tag_name.replace('v', '')}, ${Math.round(exe.size / 1e6)} MB. Grátis e de código aberto. Windows 10 ou 11.`;
   }).catch(() => {});
 </script>
