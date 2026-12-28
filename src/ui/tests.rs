@@ -300,7 +300,7 @@ fn state_lists_modes_and_hides_mode_warnings_without_applied_mods() {
     );
     assert!(mods[1]["warnings"].as_array().unwrap().is_empty(), "not applied: nothing shown");
     // The mod's settings are the user's choice, kept in the library file.
-    assert_eq!(st["categories"].as_array().unwrap().len(), 10);
+    assert_eq!(st["categories"].as_array().unwrap().len(), 11);
     let edit = |v: serde_json::Value| edit_mod(&app, &v);
     edit(serde_json::json!({"id": "a", "name": " My mod ", "category": "loading_screen"})).unwrap();
     // All or none: a bad value changes nothing.

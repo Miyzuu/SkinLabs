@@ -572,7 +572,7 @@ pub fn adopt_magnolia(from: &Path, state_dir: &Path) -> Result<bool> {
     copy_tree(&from.join("cache"), &state_dir.join("cache"), false)?;
     let _ = fs::copy(from.join("ui_settings.json"), state_dir.join("ui_settings.json"));
     let plain = |p: &Path| norm_path(p.to_string_lossy().trim_start_matches(r"\\?\"));
-    let theirs = plain(&from.join("library").join("mods"));
+    let theirs = plain(&fs::canonicalize(from)?.join("library").join("mods"));
     let ours = fs::canonicalize(state_dir)?.join("library").join("mods");
     for m in &mut mods {
         let path = PathBuf::from(m["mod_path"].as_str().unwrap_or_default());
