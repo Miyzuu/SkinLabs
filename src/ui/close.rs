@@ -34,6 +34,11 @@ pub(super) fn has_to_stop(app: &SharedApp) -> bool {
 /// Stop the patcher, after the job under way and the match being played, for as long as `wait` says to go
 /// on waiting for them.
 pub(super) fn stop(app: &Arc<SharedApp>, wait: impl Fn() -> bool) -> Stopped {
+    restore_while(app, wait, has_to_stop)
+}
+
+/// Match end and app exit share retries, but only app exit honors stop_on_close.
+pub(super) fn restore_while(app: &Arc<SharedApp>, wait: impl Fn() -> bool, needed: fn(&SharedApp) -> bool) -> Stopped {
     let mut tries = 0;
     loop {
         if tries == 0 && !wait() {
@@ -41,7 +46,7 @@ pub(super) fn stop(app: &Arc<SharedApp>, wait: impl Fn() -> bool) -> Stopped {
         }
         if app.job.lock().unwrap().running {
             thread::sleep(Duration::from_millis(20));
-        } else if !has_to_stop(app) {
+        } else if !needed(app) {
             return Stopped::Yes;
         } else if tries == TRIES {
             return Stopped::Failed;
@@ -59,8 +64,7 @@ pub(super) fn stop(app: &Arc<SharedApp>, wait: impl Fn() -> bool) -> Stopped {
     }
 }
 
-/// At the start: put the files back that the last session left changed. Not during a match; the mods then
-/// stay until the app closes. Whether it does.
+/// At startup, leave a running match to the match watcher.
 pub(super) fn stop_what_was_left(app: &Arc<SharedApp>) -> bool {
     if !has_to_stop(app) || is_league_running() {
         return false;

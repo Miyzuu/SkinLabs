@@ -958,6 +958,27 @@ fn a_refused_stop_leaves_the_patcher_on() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn after_match_restores_files_and_keeps_the_next_skin_choice_available() {
+    let s = Applied::new("for_app_after_match");
+    let (app, dir) = app_with("after_match", &s);
+    app.settings.lock().unwrap().stop_on_close = false;
+    assert!(s.shown());
+    after_match(&app);
+    s.assert_stock();
+    assert!(!*app.patcher_active.lock().unwrap() && !stopped(&app));
+    {
+        let mut mods = app.mods.lock().unwrap();
+        assert!(mods[0].enabled);
+        (mods[0].category, mods[0].champion) = ("skin".into(), Some("briar".into()));
+    }
+    assert!(choose(&app, "briar", Some("a")).is_ok());
+    assert!(finished(&app).problems.is_empty() && s.shown());
+    after_match(&app);
+    s.assert_stock();
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// Closing puts the stock files back, after the job under way, and leaves the switches as they are. Not
 /// when nobody waits for it any more, and not when the user wants the mods to stay.
 #[test]

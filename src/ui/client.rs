@@ -5,8 +5,7 @@
 //! - it asks for the custom skins of a champion and chooses one of them (`/client/…`, [`answer`]);
 //! - a newer version of a mod is looked for by the user in the browser, and found among the downloads
 //!   ([`Hunt`]);
-//! - a match that ended because the game's files are corrupt stops the mods until the user says otherwise
-//!   ([`watch_matches`]).
+//! - each match ends with a restore. Corrupt files also require a manual restart of the mods ([`watch_matches`]).
 
 use super::http::{Request, Response};
 use super::jobs::{spawn_apply_job, spawn_restore_job_saying, trigger_reconcile};
@@ -34,7 +33,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Version of SkinLabs. The one of the package stays that of the engine: it is part of its caches.
-pub const VERSION: &str = "0.3.3";
+pub const VERSION: &str = "0.3.4";
 
 /// Paths the page of the League client may ask for.
 pub(super) const PREFIX: &str = "/client/";
@@ -421,7 +420,7 @@ pub(super) fn debugger_of_the_client() -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Stopping after a match with corrupt files
+// Restoring after a match
 
 fn stopped_path(app: &SharedApp) -> PathBuf {
     app.state_dir.join("stopped.txt")
@@ -461,9 +460,20 @@ fn stop_for_good(app: &Arc<SharedApp>) {
     }
 }
 
+pub(super) fn after_match(app: &Arc<SharedApp>) {
+    if is_league_running() || read_mods_in_game(&app.state_dir).is_empty() {
+        return;
+    }
+    if last_match_was_corrupt(app) {
+        stop_for_good(app);
+    } else {
+        super::close::restore_while(app, || !is_league_running(), |app| !read_mods_in_game(&app.state_dir).is_empty());
+    }
+}
+
 /// Look at how each match with mods ended, for as long as the app runs.
 fn watch_matches(app: &Arc<SharedApp>, url: &str) {
-    let mut playing = false;
+    let mut playing = is_league_running();
     loop {
         thread::sleep(Duration::from_secs(2));
         // Pengu Loader may be activated while the app is open.
@@ -471,12 +481,10 @@ fn watch_matches(app: &Arc<SharedApp>, url: &str) {
             try_plugin(app, url);
         }
         let now = is_league_running();
-        if playing && !now && !read_mods_in_game(&app.state_dir).is_empty() {
+        if playing && !now {
             // The log is complete a moment after the game is gone.
             thread::sleep(Duration::from_secs(2));
-            if last_match_was_corrupt(app) {
-                stop_for_good(app);
-            }
+            after_match(app);
         }
         playing = now;
     }
