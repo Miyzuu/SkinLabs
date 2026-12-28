@@ -129,7 +129,7 @@ fn guessed_categories() {
     for key in ["skin", "map", "ui", "font", "misc"] {
         assert_eq!(known_category(key), key);
     }
-    assert_eq!(["hud", "other", "?"].map(known_category), ["ui", "misc", "misc"]);
+    assert_eq!(["hud", "other", "?"].map(known_category), ["hud", "misc", "misc"]);
 }
 
 #[test]

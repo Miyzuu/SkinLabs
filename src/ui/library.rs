@@ -41,6 +41,16 @@ pub(super) struct LibraryMod {
     /// means that an update of the game took them away.
     #[serde(default)]
     pub(super) missing_files: Option<usize>,
+    /// SkinLabs: a champion's skin is offered in the champion select. `enabled` is the one chosen there.
+    #[serde(default = "offered")]
+    pub(super) available: bool,
+    /// SkinLabs: the official skins it shows on; `None`: not looked at yet.
+    #[serde(default)]
+    pub(super) skins: Option<super::client::Skins>,
+}
+
+fn offered() -> bool {
+    true
 }
 
 /// Turn the mod `id` on (it becomes the last one turned on) or off.
@@ -159,6 +169,8 @@ pub(super) fn add_mod(app: &SharedApp, path: &Path, copy: bool, enabled: bool) -
         enabled_at: 0,
         added_at: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs(),
         missing_files: None,
+        available: offered(),
+        skins: Some(super::client::skins_of(&parts.skin_bins)),
     };
     mods.push(item.clone());
     app.save_library(&mods)?;
@@ -203,6 +215,7 @@ pub(super) fn replace_mod(app: &SharedApp, old: &str, new: &str) -> Result<bool>
     m.category = was.category;
     m.enabled = was.enabled;
     m.enabled_at = was.enabled_at;
+    m.available = was.available;
     delete_mod(app, &mut mods, old);
     app.save_library(&mods)?;
     Ok(active && was.enabled)

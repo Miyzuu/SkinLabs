@@ -42,6 +42,17 @@ pub(super) fn note_last_match(app: &SharedApp) {
     errors.iter().for_each(|e| log::warn(format!("League said: {e}")));
 }
 
+/// Whether the last match stopped because a file of the game is not what it should be.
+pub(super) fn last_match_was_corrupt(app: &SharedApp) -> bool {
+    let league = PathBuf::from(&app.settings.lock().unwrap().game_dir);
+    let log = league.parent().and_then(newest_game_log).and_then(|file| fs::read(file).ok());
+    log.is_some_and(|text| says_corrupt(&String::from_utf8_lossy(&text)))
+}
+
+pub(super) fn says_corrupt(log: &str) -> bool {
+    log.contains("Installation is corrupt")
+}
+
 /// `Logs\GameLogs\<time>\<time>_r3dlog.txt` of the last match, in the folder of League.
 fn newest_game_log(league: &Path) -> Option<PathBuf> {
     let folders = fs::read_dir(league.join("Logs").join("GameLogs")).ok()?.flatten();

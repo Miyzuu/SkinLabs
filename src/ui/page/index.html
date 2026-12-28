@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" class="__MAGNOLIA_THEME__">
+<html lang="pt-BR" class="__MAGNOLIA_THEME__">
 <head>
   <meta charset="UTF-8" />
   <meta name="magnolia-token" content="__MAGNOLIA_TOKEN__" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Magnolia</title>
+  <title>SkinLabs</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -15,30 +15,27 @@
     <div class="header-inner">
       <div class="brand">
         <div class="brand-icon" aria-hidden="true">
-          <img src="/logo.png" alt="Magnolia" />
+          <img src="/logo.png" alt="" />
         </div>
-        <h1>Magnolia</h1>
+        <h1>SkinLabs</h1>
       </div>
 
       <div class="actions">
-        <button id="patcherBtn" class="btn btn-primary" title="Start or stop live patcher">
+        <button id="patcherBtn" class="btn btn-primary" title="Liga ou desliga os mods no jogo">
           <span id="patcherIconWrap" style="display:inline-flex;align-items:center"></span>
-          <span id="patcherBtnText">Start Patcher</span>
+          <span id="patcherBtnText">Ligar mods</span>
         </button>
-        <button id="themeBtn" class="btn btn-ghost btn-icon" title="Toggle theme" aria-label="Toggle theme"></button>
-        <button id="discordBtn" class="btn btn-ghost btn-icon" title="Discord" aria-label="Discord">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
-        </button>
-        <button id="settingsBtn" class="btn btn-ghost btn-icon" title="Settings" aria-label="Settings">
+        <button id="themeBtn" class="btn btn-ghost btn-icon" title="Trocar o tema" aria-label="Trocar o tema"></button>
+        <button id="settingsBtn" class="btn btn-ghost btn-icon" title="Configurações" aria-label="Configurações">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
         <button id="folderBtn" class="btn btn-outline">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          <span class="label">Folder</span>
+          <span class="label">Pasta</span>
         </button>
         <button id="importBtn" class="btn btn-primary">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          <span class="label">Import mod</span>
+          <span class="label">Adicionar skin</span>
         </button>
       </div>
     </div>
@@ -46,9 +43,9 @@
 
   <!-- Window (see window.rs) -->
   <div class="window-buttons">
-    <button data-window="minimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 5.5h10"/></svg></button>
-    <button data-window="maximize" title="Maximize" aria-label="Maximize"><svg class="maximize" viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x="0.5" y="0.5" width="9" height="9" rx="1"/></svg><svg class="restore" viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x="0.5" y="2.5" width="7" height="7" rx="1"/><path d="M2.5 2.5v-1a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/></svg></button>
-    <button data-window="close" class="close" title="Close" aria-label="Close"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg></button>
+    <button data-window="minimize" title="Minimizar" aria-label="Minimizar"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 5.5h10"/></svg></button>
+    <button data-window="maximize" title="Maximizar" aria-label="Maximizar"><svg class="maximize" viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x="0.5" y="0.5" width="9" height="9" rx="1"/></svg><svg class="restore" viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x="0.5" y="2.5" width="7" height="7" rx="1"/><path d="M2.5 2.5v-1a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/></svg></button>
+    <button data-window="close" class="close" title="Fechar" aria-label="Fechar"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg></button>
   </div>
   <div class="window-edges">
     <div data-edge="n"></div><div data-edge="e"></div><div data-edge="s"></div><div data-edge="w"></div>
@@ -61,11 +58,12 @@
     <div id="messages"></div>
 
     <div class="toolbar">
-      <h2>Mod library</h2>
+      <h2>Biblioteca</h2>
       <div class="toolbar-right">
-        <span id="countText" class="count-text">0 of 0 enabled</span>
-        <button id="disableAllBtn" class="btn btn-ghost btn-xs" style="display:none" title="Turn off all mods">Disable all</button>
-        <button id="reloadBtn" class="btn btn-ghost btn-xs btn-icon" title="Reload">
+        <span id="countText" class="count-text"></span>
+        <button id="disableAllBtn" class="btn btn-ghost btn-xs" style="display:none" title="Nenhuma skin aparece na seleção e nenhum mod entra no jogo">Desabilitar todas</button>
+        <button id="mendAllBtn" class="btn btn-ghost btn-xs" title="Confere todos os mods com a versão atual do jogo e conserta o que der">Consertar todas</button>
+        <button id="reloadBtn" class="btn btn-ghost btn-xs btn-icon" title="Atualizar a lista" aria-label="Atualizar a lista">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
       </div>
@@ -74,10 +72,10 @@
     <div class="filters">
       <div class="filter-group" id="filterGroup"></div>
       <div class="filter-group" id="layoutGroup" hidden>
-        <button class="filter-btn" data-layout="champions" title="Show the champions" aria-label="Show the champions">
+        <button class="filter-btn" data-layout="champions" title="Mostrar por campeão" aria-label="Mostrar por campeão">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
         </button>
-        <button class="filter-btn" data-layout="list" title="Show all skins" aria-label="Show all skins">
+        <button class="filter-btn" data-layout="list" title="Mostrar todas as skins" aria-label="Mostrar todas as skins">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         </button>
       </div>
@@ -92,7 +90,7 @@
   <div id="dragOverlay" class="overlay drag-overlay">
     <div class="drag-box">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      <div style="font-size:0.88rem;font-weight:500">Drop .fantome or .modpkg files to import</div>
+      <div style="font-size:0.88rem;font-weight:500">Solte arquivos .fantome ou .modpkg para adicionar</div>
     </div>
   </div>
 
@@ -100,22 +98,22 @@
   <div id="busyOverlay" class="overlay">
     <div class="busy-box">
       <svg class="spin" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-      <p class="busy-title">Importing…</p>
+      <p class="busy-title">Adicionando…</p>
     </div>
   </div>
 
   <!-- Delete Confirmation Dialog -->
   <div id="deleteOverlay" class="overlay">
-    <div class="modal" role="dialog" aria-modal="true" aria-label="Remove mod" tabindex="-1">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Remover mod" tabindex="-1">
       <div class="modal-head">
-        <h2>Remove mod?</h2>
+        <h2>Remover este mod?</h2>
       </div>
       <p style="margin:0;font-size:0.84rem;color:var(--muted-foreground)">
-        This removes <strong id="delModName" style="color:var(--foreground)"></strong> from your library.
+        <strong id="delModName" style="color:var(--foreground)"></strong> sai da sua biblioteca.
       </p>
       <div class="modal-actions">
-        <button data-close class="btn btn-outline">Cancel</button>
-        <button id="delConfirm" class="btn btn-destructive">Remove</button>
+        <button data-close class="btn btn-outline">Cancelar</button>
+        <button id="delConfirm" class="btn btn-destructive">Remover</button>
       </div>
     </div>
   </div>
@@ -124,95 +122,107 @@
   <div id="categoryOverlay" class="overlay">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="categoryTitle" tabindex="-1">
       <div class="modal-head">
-        <h2 id="categoryTitle">Choose a category</h2>
+        <h2 id="categoryTitle">Qual é o tipo?</h2>
       </div>
-      <p style="margin:0 0 0.75rem;font-size:0.84rem;color:var(--muted-foreground)">You can change it later in the mod's settings.</p>
+      <p style="margin:0 0 0.75rem;font-size:0.84rem;color:var(--muted-foreground)">Dá para mudar depois, na engrenagem do mod.</p>
       <div id="newMods" class="new-mods"></div>
       <p id="categoryError" class="error" role="alert"></p>
       <div class="modal-actions">
-        <button data-close class="btn btn-primary">Done</button>
+        <button data-close class="btn btn-primary">Pronto</button>
       </div>
     </div>
   </div>
 
   <!-- Settings of one mod -->
   <div id="modOverlay" class="overlay">
-    <form id="modForm" class="modal" role="dialog" aria-modal="true" aria-label="Mod settings" tabindex="-1">
+    <form id="modForm" class="modal" role="dialog" aria-modal="true" aria-label="Ajustes do mod" tabindex="-1">
       <div class="modal-head">
-        <h2>Mod settings</h2>
+        <h2>Ajustes do mod</h2>
       </div>
       <div class="field">
-        <label for="modName">Name</label>
-        <input id="modName" class="input" type="text" maxlength="120" required pattern=".*\S.*" title="The name cannot be empty" autocomplete="off" />
+        <label for="modName">Nome</label>
+        <input id="modName" class="input" type="text" maxlength="120" required pattern=".*\S.*" title="O nome não pode ficar vazio" autocomplete="off" />
       </div>
       <div class="field">
-        <label for="modCategory">Category</label>
+        <label for="modCategory">Tipo</label>
         <select id="modCategory" class="input" style="cursor:pointer"></select>
       </div>
       <div class="field" id="modNotesField">
-        <label>Notes</label>
+        <label>Avisos</label>
         <ul id="modNotes" class="mod-notes"></ul>
+      </div>
+      <div class="field input-row">
+        <button type="button" id="modMend" class="btn btn-outline" title="Confere o mod com a versão atual do jogo e conserta o que der">Consertar</button>
+        <button type="button" id="modNewer" class="btn btn-outline" title="Abre a busca do RuneForge. O arquivo que você baixar entra sozinho no lugar deste.">Buscar versão nova</button>
       </div>
       <p id="modError" class="error" role="alert"></p>
       <div class="modal-actions">
-        <button type="button" data-close class="btn btn-outline">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save</button>
+        <button type="button" data-close class="btn btn-outline">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar</button>
       </div>
     </form>
   </div>
 
   <!-- Settings Dialog -->
   <div id="settingsOverlay" class="overlay">
-    <div class="modal" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Configurações" tabindex="-1">
       <div class="modal-head">
-        <h2>Settings</h2>
-        <button data-close class="btn btn-ghost btn-xs btn-icon" aria-label="Close">
+        <h2>Configurações</h2>
+        <button data-close class="btn btn-ghost btn-xs btn-icon" aria-label="Fechar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <div class="field">
-        <label for="gameDirInput">League folder</label>
+        <label for="gameDirInput">Pasta do LoL</label>
         <div class="input-row">
-          <input id="gameDirInput" class="input" type="text" placeholder="…\League of Legends\Game" title="The Game folder, with DATA\FINAL inside" />
-          <button id="browseGameDir" class="btn btn-outline">Browse</button>
+          <input id="gameDirInput" class="input" type="text" placeholder="…\League of Legends\Game" title="A pasta Game, com DATA\FINAL dentro" />
+          <button id="browseGameDir" class="btn btn-outline">Procurar</button>
         </div>
       </div>
       <div class="field">
-        <label for="localeInput">Client language</label>
+        <label for="localeInput">Idioma do cliente</label>
         <div class="input-row">
-          <input id="localeInput" class="input" type="text" placeholder="en_US" style="max-width:6.5rem" />
-          <span class="hint">Leave blank to detect it.</span>
+          <input id="localeInput" class="input" type="text" placeholder="pt_BR" style="max-width:6.5rem" />
+          <span class="hint">Deixe vazio para detectar.</span>
         </div>
       </div>
       <div class="field">
-        <label>Game modes I play <span class="tip" title="Mods are only checked against the modes you tick. In the others they may break the game.">?</span></label>
+        <label>Modos que eu jogo <span class="tip" title="Os mods só são conferidos com os modos marcados. Nos outros eles podem quebrar o jogo.">?</span></label>
         <div id="modesList" class="mode-list"></div>
-        <p class="hint">Turn the patcher off before playing a mode you unticked.</p>
+        <p class="hint">Desligue os mods antes de jogar um modo desmarcado.</p>
       </div>
       <div class="field">
-        <label>Textures <span class="tip" title="Used only when a mod would otherwise be refused. Its card says which textures were lowered.&#10;Texture packs too large for the game are always resized to the game's own sizes.">?</span></label>
-        <div class="mode-list"><label><input id="reduceTextures" type="checkbox" /> Lower texture quality when a mod doesn't fit</label></div>
+        <label>Texturas <span class="tip" title="Só quando o mod não caberia de outro jeito. O cartão dele diz quais texturas diminuíram.&#10;Pacotes grandes demais para o jogo sempre são reduzidos ao tamanho original.">?</span></label>
+        <div class="mode-list"><label><input id="reduceTextures" type="checkbox" /> Diminuir a qualidade das texturas quando um mod não couber</label></div>
       </div>
       <div class="field">
-        <label>Closing <span class="tip" title="On: League has its own files whenever Magnolia is not open, also after Windows shuts down. Leave Magnolia open while you play.&#10;Off: the mods stay in the game until you stop the patcher.">?</span></label>
-        <div class="mode-list"><label><input id="stopOnClose" type="checkbox" /> Stop the patcher when Magnolia closes</label></div>
+        <label>Ao fechar <span class="tip" title="Marcado: o LoL fica com os arquivos originais sempre que o SkinLabs está fechado. Deixe o SkinLabs aberto enquanto joga.&#10;Desmarcado: os mods ficam no jogo até você desligá-los.">?</span></label>
+        <div class="mode-list"><label><input id="stopOnClose" type="checkbox" /> Tirar os mods do jogo ao fechar o SkinLabs</label></div>
       </div>
       <div class="field">
-        <label>Containers <span class="tip" id="catalogTip">?</span></label>
+        <label>Seleção de campeões <span class="tip" title="Vale para o carrossel de skins oficiais, a partir da próxima seleção.">?</span></label>
+        <div class="mode-list"><label><input id="hideLocked" type="checkbox" /> Esconder skins oficiais que eu não tenho</label></div>
+      </div>
+      <div class="field">
+        <label>Espaço para mods grandes <span class="tip" id="catalogTip">?</span></label>
         <div class="input-row">
-          <button id="catalogRefresh" class="btn btn-outline">Refresh</button>
-          <div class="mode-list"><label title="Reads the list of patches on GitHub and downloads about 20 MB per patch from Riot."><input id="catalogDeep" type="checkbox" /> Also search newer patches (~20 MB each)</label></div>
+          <button id="catalogRefresh" class="btn btn-outline">Conferir de novo</button>
+          <div class="mode-list"><label title="Lê a lista de patches no GitHub e baixa cerca de 20 MB por patch da Riot."><input id="catalogDeep" type="checkbox" /> Procurar também em patches novos (~20 MB cada)</label></div>
         </div>
         <p class="hint" id="catalogNote"></p>
       </div>
       <div class="field">
-        <label>Log <span class="tip" title="What Magnolia did and what went wrong, with how your last match ended.&#10;Attach it when you report a problem: your user name is not in it.">?</span></label>
-        <button id="openLog" class="btn btn-outline">Show file</button>
+        <label>Registro <span class="tip" title="O que o SkinLabs fez, o que deu errado e como a última partida terminou.">?</span></label>
+        <button id="openLog" class="btn btn-outline">Mostrar arquivo</button>
+      </div>
+      <div class="field">
+        <label>SkinLabs <span id="appVersion"></span></label>
+        <button id="checkUpdate" class="btn btn-outline">Procurar atualização</button>
       </div>
       <p id="settingsError" class="error" role="alert"></p>
       <div class="modal-actions">
-        <button data-close class="btn btn-outline">Cancel</button>
-        <button id="settingsSave" class="btn btn-primary">Save</button>
+        <button data-close class="btn btn-outline">Cancelar</button>
+        <button id="settingsSave" class="btn btn-primary">Salvar</button>
       </div>
     </div>
   </div>

@@ -1,5 +1,6 @@
 //! Reading requests and writing answers. Only the page this server handed out may ask for anything.
 
+use super::client;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -75,13 +76,18 @@ pub(super) fn request_refusal(
         Some(h) if ours(h.as_str()) => {}
         _ => return Some(("403 Forbidden", "unexpected Host".into())),
     }
-    if let Some(o) = headers.get("origin") {
+    let from_client = path.starts_with(client::PREFIX);
+    if from_client {
+        if headers.get("origin").and_then(|o| client::client_origin(o)).is_none() {
+            return Some(("403 Forbidden", "not the League client".into()));
+        }
+    } else if let Some(o) = headers.get("origin") {
         let host = o.strip_prefix("http://").unwrap_or("");
         if !ours(host) {
             return Some(("403 Forbidden", "cross-origin request".into()));
         }
     }
-    let public = method == "GET" && (!path.starts_with("/api/") || path.starts_with("/api/thumb/"));
+    let public = !from_client && method == "GET" && (!path.starts_with("/api/") || path.starts_with("/api/thumb/"));
     if !public && headers.get(TOKEN_HEADER).map(String::as_str) != Some(token) {
         return Some(("403 Forbidden", "missing or wrong API token (reload the Magnolia window)".into()));
     }
@@ -89,7 +95,8 @@ pub(super) fn request_refusal(
 }
 
 /// Read the request of `stream` (`None`: there is none) and check that it may be answered.
-fn read_request(stream: &TcpStream, token: &str) -> Result<Option<Request>, Response> {
+/// `cors`: the page of the League client that asks, which must be told that it may read the answer.
+fn read_request(stream: &TcpStream, token: &str, cors: &mut Option<String>) -> Result<Option<Request>, Response> {
     let mut reader = BufReader::new(stream);
     let mut head = (&mut reader).take(MAX_HEAD_BYTES);
     let mut request_line = String::new();
@@ -115,6 +122,13 @@ fn read_request(stream: &TcpStream, token: &str) -> Result<Option<Request>, Resp
     let path = parts.next().unwrap_or("/").split('?').next().unwrap_or("/").to_string();
 
     let port = stream.local_addr().map(|a| a.port()).unwrap_or(0);
+    if path.starts_with(client::PREFIX) {
+        *cors = headers.get("origin").and_then(|o| client::client_origin(o)).map(str::to_string);
+        // Asked by the browser before the request itself, without the token.
+        if method == "OPTIONS" && cors.is_some() {
+            return Err(Response { status: "204 No Content", ..Response::ok("text/plain", "") });
+        }
+    }
     if let Some((status, why)) = request_refusal(&method, &path, &headers, port, token) {
         return Err(Response::error(status, why));
     }
@@ -138,13 +152,17 @@ fn read_request(stream: &TcpStream, token: &str) -> Result<Option<Request>, Resp
 
 /// Answer the one request `stream` brings.
 pub(super) fn serve(mut stream: &TcpStream, token: &str, answer: impl FnOnce(&Request) -> Response) {
-    let response = match read_request(stream, token) {
+    let mut cors = None;
+    let response = match read_request(stream, token, &mut cors) {
         Ok(None) => return,
         Ok(Some(request)) => answer(&request),
         Err(refusal) => refusal,
     };
+    let cors = cors.map_or_else(String::new, |origin| {
+        format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: content-type, {TOKEN_HEADER}\r\n")
+    });
     let head = format!(
-        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{cors}Connection: close\r\n\r\n",
         response.status,
         response.content_type,
         response.body.len()

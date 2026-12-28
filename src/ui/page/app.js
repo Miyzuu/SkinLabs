@@ -51,7 +51,7 @@ if (window.ipc) {
   window.magnolia.maximized = (on) => {
     document.documentElement.classList.toggle('maximized', on);
     const b = document.querySelector('[data-window="maximize"]');
-    b.title = on ? 'Restore' : 'Maximize';
+    b.title = on ? 'Restaurar' : 'Maximizar';
     b.setAttribute('aria-label', b.title);
   };
   ask('ready');
@@ -82,11 +82,59 @@ const CHAMPION_NAMES = {
   masteryi: 'Master Yi', missfortune: 'Miss Fortune', monkeyking: 'Wukong', nunu: 'Nunu & Willump', reksai: "Rek'Sai",
   renata: 'Renata Glasc', tahmkench: 'Tahm Kench', twistedfate: 'Twisted Fate', velkoz: "Vel'Koz", xinzhao: 'Xin Zhao',
 };
-const championName = (c) => (c ? CHAMPION_NAMES[c.toLowerCase()] || c[0].toUpperCase() + c.slice(1) : 'Other');
+const championName = (c) => (c ? CHAMPION_NAMES[c.toLowerCase()] || c[0].toUpperCase() + c.slice(1) : 'Outros');
 const categories = () => state?.categories || [];
-const catLabel = (cat) => categories().find(c => c.key === cat)?.label || '';
+const TAGS = {
+  skin: 'Skin', map: 'Mapa', ui: 'UI', hud: 'HUD', vfx: 'VFX', loading_screen: 'Tela de carregamento', sfx: 'SFX',
+  voiceover: 'Voz', announcer: 'Locutor', font: 'Fonte', misc: 'Miscelânea',
+};
+const catLabel = (cat) => TAGS[cat] || categories().find(c => c.key === cat)?.label || '';
+// A skin is offered in the champion select, or not; the other mods are in the game, or not.
+const isOn = (m) => !!(m.is_skin ? m.available : m.enabled);
+
+// What the engine says, in Portuguese. What is not listed stays as it is.
+const PT = [
+  [/^League of Legends is running\. Close the game first\.$/, 'A partida está aberta. Feche o jogo primeiro.'],
+  [/Something went wrong inside Magnolia\. Stop the patcher to get stock files back\./, 'Algo deu errado no motor. Desligue os mods para voltar aos arquivos originais.'],
+  [/Magnolia is still busy\. Try again in a moment\./, 'O SkinLabs ainda está ocupado. Tente de novo em instantes.'],
+  [/^Restoring stock files…$/, 'Devolvendo os arquivos originais…'],
+  [/^Patcher stopped — League restored to 100% stock\.$/, 'Mods desligados. O jogo está com os arquivos originais.'],
+  [/^Patcher stopped — files.*$/, 'Mods desligados. O que o SkinLabs mudou foi devolvido; o que o jogo já tinha trocado ficou como está.'],
+  [/^This match runs without some or all of your mods.*$/, 'Esta partida está sem alguns dos seus mods: os arquivos ainda eram os originais. Eles entram sozinhos depois dela.'],
+  [/^The Riot client put the original files back.*$/, 'O cliente da Riot repôs os arquivos originais, como faz antes de abrir o LoL. Os mods voltam sozinhos quando o cliente do LoL abrir.'],
+  [/^(Your mods go in by themselves in a moment|A match started before all mods were in the game).*$/, 'A partida abriu antes de todos os mods entrarem: eles entram depois dela.'],
+  [/^Your mods were still in the game from last time.*$/, 'Os mods tinham ficado no jogo da última vez, então os arquivos originais foram devolvidos.'],
+  [/^Checking containers…$/, 'Conferindo o espaço para mods…'],
+  [/^The containers could not be checked.*$/, 'O espaço para mods não pôde ser conferido. A lista anterior continua valendo.'],
+  [/^Checking (.+?)(?: with the mods it shares files with)?, with smaller textures \(step (\d+)\)…$/, 'Conferindo $1 com texturas menores ($2)…'],
+  [/^Checking (.+?)(?: with the mods it shares files with)?…$/, 'Conferindo $1…'],
+  [/^Adding (.+)…$/, 'Aplicando $1…'], [/^Removing (.+)…$/, 'Tirando $1…'], [/^(Planning|Syncing)…$/, 'Preparando…'],
+  [/^Reading the game's (files|shaders)…/, 'Lendo os arquivos do jogo…'], [/^Reading (the )?installed.*…$/, 'Lendo o jogo instalado…'],
+  [/^Downloading( [\d.]+ MB)?…/, 'Baixando$1…'], [/^Fetching container tables/, 'Procurando espaço para mods'],
+  [/^(League folder|Game files) changed: restoring.*$/, 'O jogo mudou: devolvendo os arquivos originais…'],
+  [/^Patcher on, no mod turned on\.$/, 'Ligado, mas nenhum mod está escolhido.'],
+  [/^(\d+) mods? (?:is|are) in the game\.$/, 'Mods no jogo: $1.'],
+  [/^The game's files could not be changed\..*$/, 'Os arquivos do jogo não puderam ser trocados. Feche o que estiver usando eles e tente de novo.'],
+  [/^(.+) could not be imported\. It isn't a mod file Magnolia can read\.$/, '$1 não pôde ser adicionado: não é um mod que o SkinLabs consiga ler.'],
+  [/^(.+) can't be installed: some of its files are too big.*$/, '$1 não pode ser instalado: tem arquivos grandes demais para o espaço do jogo.'],
+  [/^(.+) can't be installed: it comes with its own custom shader.*$/, '$1 não pode ser instalado: traz um shader próprio que não cabe ou está incompleto.'],
+  [/^(.+) can't be installed: Magnolia could not read all.*$/, '$1 não pode ser instalado agora: o SkinLabs não conseguiu ler todos os arquivos do jogo. Feche o que estiver usando eles e tente de novo.'],
+  [/^(.+) can't be installed: its file is damaged or missing.*$/, '$1 não pode ser instalado: o arquivo dele está quebrado ou sumiu. Remova e adicione de novo.'],
+  [/^(.+) can't be installed: the game doesn't have the skin it is for\.$/, '$1 não pode ser instalado: o jogo não tem a skin para a qual ele foi feito.'],
+  [/^(.+) can't be installed: Magnolia can't place.*$/, '$1 não pode ser instalado: não dá para encaixar os arquivos dele sem quebrar outra coisa.'],
+  [/^Made for an older patch\. Magnolia repairs it each time it installs it: nothing to do\./, 'Feito para um patch antigo. O SkinLabs conserta ao aplicar: não precisa fazer nada.'],
+  [/^Made for an older patch\. Magnolia repairs what it can, but (\d+) parts? of it no longer works?:.*?Look for a newer version of the mod\./, 'Feito para um patch antigo. O SkinLabs conserta o que dá, mas partes que não funcionam mais: $1. Pode faltar um efeito ou uma textura. Busque uma versão nova.'],
+  [/ It also names .*?: an effect may look incomplete\.$/, ' Ele também cita arquivos que nunca trouxe: um efeito pode sair incompleto.'],
+  [/^(.+) was turned off, because (.+) was turned on after it and .*$/, '$1 saiu do jogo porque $2 muda a mesma coisa e foi escolhido depois.'],
+  [/^(.+) was turned off: there isn't enough room for it together with (.+), which.*$/, '$1 saiu do jogo: não há espaço para ele junto com $2.'],
+  [/^(.+) was turned off: there isn't enough room for it next to your other mods\..*$/, '$1 saiu do jogo: não há espaço para ele junto com os outros. Desligue um deles primeiro.'],
+  [/^Combined with (.+): they change the same game files\.$/, 'Aplicado junto com $1: mudam os mesmos arquivos.'],
+  [/^(\d+) containers? ready for League ([\d.]+)\.$/, 'Pronto para o LoL $2 ($1 arquivos com espaço).'],
+  [/^(\d+) containers?, not checked yet\.$/, 'Ainda não conferido ($1 arquivos com espaço).'],
+];
+const pt = (text) => PT.reduce((t, [from, to]) => t.replace(from, to), String(text ?? ''));
 const categoryOptions = (chosen) => categories()
-  .map(c => `<option value="${esc(c.key)}"${c.key === chosen ? ' selected' : ''}>${esc(c.label)}</option>`).join('');
+  .map(c => `<option value="${esc(c.key)}"${c.key === chosen ? ' selected' : ''}>${esc(catLabel(c.key))}</option>`).join('');
 
 // Per-launch token the server put in this page; every API request carries it.
 const API_TOKEN = document.querySelector('meta[name="magnolia-token"]')?.content || '';
@@ -99,7 +147,7 @@ async function api(method, url, body) {
   const res = await fetch(url, opts);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const why = data.error || ('HTTP ' + res.status);
+    const why = pt(data.error || ('HTTP ' + res.status));
     throw new Error(why[0].toUpperCase() + why.slice(1));
   }
   return data;
@@ -109,7 +157,7 @@ function applyPendingToggles(s) {
   if (!s || !Array.isArray(s.mods) || pendingToggles.size === 0) return s;
   for (const m of s.mods) {
     const p = pendingToggles.get(m.id);
-    if (p !== undefined) m.enabled = p.enabled;
+    if (p !== undefined) m[m.is_skin ? 'available' : 'enabled'] = p.enabled;
   }
   return s;
 }
@@ -138,7 +186,7 @@ async function refresh() {
 // League starts and ends).
 function follow() {
   clearTimeout(pollTimer);
-  pollTimer = setTimeout(refresh, state?.job?.running ? 450 : 3000);
+  pollTimer = setTimeout(refresh, state?.job?.running || state?.client?.checking || state?.client?.hunt ? 450 : 3000);
 }
 
 // Ask the server for something, and show the state it answers with. Throws when it refused.
@@ -232,8 +280,8 @@ function render() {
 
   const filterGroup = document.getElementById('filterGroup');
   if (!filterGroup.children.length) {
-    filterGroup.innerHTML = [{ key: 'all', label: 'All' }, ...categories()]
-      .map(c => `<button class="filter-btn${c.key === activeFilter ? ' active' : ''}" data-cat="${esc(c.key)}">${esc(c.label)}</button>`).join('');
+    filterGroup.innerHTML = [{ key: 'all' }, ...categories()]
+      .map(c => `<button class="filter-btn${c.key === activeFilter ? ' active' : ''}" data-cat="${esc(c.key)}">${esc(c.key === 'all' ? 'Todos' : catLabel(c.key))}</button>`).join('');
   }
 
   const inCategory = activeFilter === 'all' ? mods : mods.filter(m => m.category === activeFilter);
@@ -242,14 +290,14 @@ function render() {
   renderChampionBar(champions);
   const shown = champions.get(activeChampion) || inCategory;
   document.getElementById('countText').textContent =
-    (state.patcher_active && state.settings.stop_on_close ? 'Keep Magnolia open while you play · ' : '')
-    + `${shown.filter(m => m.enabled).length} of ${shown.length} enabled`;
+    (state.patcher_active && state.settings.stop_on_close ? 'Deixe o SkinLabs aberto enquanto joga · ' : '')
+    + `${shown.filter(isOn).length} de ${shown.length} habilitados`;
   renderContent(shown, champions);
 }
 
 // The button that starts and stops the patcher and tells what it does, and the one that disables all mods.
 function renderPatcher(mods) {
-  const totalEnabled = mods.filter(m => m.enabled).length;
+  const totalEnabled = mods.filter(isOn).length;
   const activeCount = state.active_count || 0;
   const patcherOn = !!state.patcher_active;
   const jobRunning = !!state.job?.running;
@@ -264,17 +312,18 @@ function renderPatcher(mods) {
   }
   if (jobRunning) {
     patcherBtn.className = 'btn btn-patcher-busy';
-    patcherText.textContent = state.job.step || 'Syncing…';
+    patcherText.textContent = pt(state.job.step || 'Syncing…');
   } else if (patcherOn) {
     patcherBtn.className = 'btn btn-patcher-on';
-    patcherText.textContent = activeCount > 0 ? `Patcher ON (${activeCount})` : 'Patcher ON';
-    patcherBtn.title = 'Click to stop patcher and restore stock League files';
+    patcherText.textContent = activeCount > 0 ? `Mods ligados (${activeCount})` : 'Mods ligados';
+    patcherBtn.title = 'Clique para tirar os mods e devolver os arquivos originais';
   } else {
     patcherBtn.className = 'btn btn-primary';
-    patcherText.textContent = 'Start Patcher';
-    patcherBtn.title = 'Start live patcher and apply enabled mods';
+    patcherText.textContent = 'Ligar mods';
+    patcherBtn.title = 'Coloca no jogo as skins escolhidas e os outros mods habilitados';
   }
 
+  document.getElementById('mendAllBtn').disabled = !mods.length || state.league_running || !!state.client.checking;
   const disableAllBtn = document.getElementById('disableAllBtn');
   disableAllBtn.style.display = totalEnabled > 0 ? 'inline-flex' : 'none';
   disableAllBtn.disabled = localImporting || (patcherOn && state.league_running);
@@ -295,19 +344,34 @@ function renderBanners() {
   // they are applied (not dismissible).
   const modeWarnings = state.mode_warnings || [];
   if (modeWarnings.length) {
-    const modes = (state.unsafe_modes || []).join(' or ') || 'the game modes you don\'t play';
+    const modes = (state.unsafe_modes || []).join(' ou ') || 'os modos que você não joga';
     const items = modeWarnings.map(w => `<li>${esc(w)}</li>`).join('');
-    banners.push(`<div class="banner banner-mode"><div><strong>Turn the patcher off before playing ${esc(modes)}.</strong> Your active mods use containers that break there (Settings: game modes I play).<details><summary>Details</summary><ul>${items}</ul></details></div></div>`);
+    banners.push(`<div class="banner banner-mode"><div><strong>Desligue os mods antes de jogar ${esc(modes)}.</strong> Os mods ligados quebram lá (Configurações: modos que eu jogo).<details><summary>Detalhes</summary><ul>${items}</ul></details></div></div>`);
   }
   if (state.state_error) {
     banners.push(`<div class="banner banner-error"><span>${esc(state.state_error)}</span></div>`);
   }
+  const client = state.client;
+  if (client.stopped) {
+    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods parados.</strong> A última partida acabou com erro de arquivo corrompido, então o jogo voltou aos arquivos originais. Se isso se repetir, a Riot pode estar bloqueando mods: não religue.</span><div><button class="btn btn-outline btn-xs" data-resume>Religar mesmo assim</button></div></div>');
+  }
+  if (client.plugin_problem) {
+    banners.push(`<div class="banner banner-warn"><span><strong>Sem botão na seleção de campeões.</strong> ${esc(client.plugin_problem)}</span></div>`);
+  }
+  const hunt = client.hunt;
+  if (hunt) {
+    const old = findMod(hunt.id), found = findMod(hunt.found);
+    const named = (m) => `<strong>${esc(m.name)}</strong>${m.version ? ` ${esc(m.version)}` : ''}`;
+    const other = old && found && old.champion !== found.champion ? ` Atenção: é de ${esc(championName(found.champion))}, não de ${esc(championName(old.champion))}.` : '';
+    if (old && found) banners.push(`<div class="banner banner-update"><span>Chegou ${named(found)}. Trocar pela que você tem, ${named(old)}?${other}</span><div><button class="btn btn-primary btn-xs" data-swap>Trocar</button><button class="btn btn-ghost btn-xs" data-end-search>Manter as duas</button></div></div>`);
+    else if (old) banners.push(`<div class="banner banner-update"><span>${hunt.said ? esc(hunt.said) : `Buscando versão nova de ${named(old)}: baixe o arquivo na página que abriu no navegador. Ele entra aqui sozinho.`}</span><div><button class="btn btn-ghost btn-xs" data-end-search>Parar</button></div></div>`);
+  }
   const update = state.update;
   if (update && update.version !== updateLater) {
     const buttons = update.can_install
-      ? `<button class="btn btn-ghost btn-xs" data-release>What's new</button><button class="btn btn-primary btn-xs" data-update ${updating || state.league_running ? 'disabled' : ''} title="${state.league_running ? 'Close the match first' : 'Magnolia closes, installs it and opens again'}">${updating ? `${SPIN_SVG}Downloading…` : 'Update'}</button>`
-      : '<button class="btn btn-primary btn-xs" data-release>Download page</button>';
-    banners.push(`<div class="banner banner-update"><span><strong>Magnolia ${esc(update.version)}</strong> is out.</span><div>${buttons}<button class="btn btn-ghost btn-xs" data-later ${updating ? 'disabled' : ''}>Later</button></div></div>`);
+      ? `<button class="btn btn-ghost btn-xs" data-release>Novidades</button><button class="btn btn-primary btn-xs" data-update ${updating || state.league_running ? 'disabled' : ''} title="${state.league_running ? 'Feche a partida primeiro' : 'O SkinLabs fecha, troca de versão e abre de novo'}">${updating ? `${SPIN_SVG}Baixando…` : 'Atualizar'}</button>`
+      : '<button class="btn btn-primary btn-xs" data-release>Página da versão</button>';
+    banners.push(`<div class="banner banner-update"><span><strong>SkinLabs ${esc(update.version)}</strong> saiu.</span><div>${buttons}<button class="btn btn-ghost btn-xs" data-later ${updating ? 'disabled' : ''}>Depois</button></div></div>`);
   }
   put('banners', banners);
 }
@@ -320,21 +384,25 @@ function renderMessages() {
   const messages = [];
   const problems = [...localProblems, ...(state.job?.problems || [])].filter(p => !dismissed.has(p.text));
   if (problems.length) {
-    const items = problems.map(p => `<p>${esc(p.text)}</p>${detailsHtml(p.details)}`).join('');
-    messages.push(`<div class="banner banner-error" role="alert"><div>${items}</div><button class="btn btn-ghost btn-xs" onclick="dismiss('problems')">Dismiss</button></div>`);
+    const items = problems.map(p => `<p>${esc(pt(p.text))}</p>${detailsHtml(p.details)}`).join('');
+    messages.push(`<div class="banner banner-error" role="alert"><div>${items}</div><button class="btn btn-ghost btn-xs" onclick="dismiss('problems')">Fechar</button></div>`);
   }
   // Game patched since the mods were applied, and what the last job has to say besides.
   const said = [...new Set([state.patch_notice, ...(state.job?.notices || []), ...(state.job?.warnings || [])])]
     .filter(w => w && !dismissed.has(w));
   if (said.length) {
-    const items = said.slice(0, 4).map(w => `<p>${esc(w)}</p>`).join('');
-    const more = said.length > 4 ? `<p>… and ${said.length - 4} more</p>` : '';
-    messages.push(`<div class="banner banner-warn"><div>${items}${more}</div><button class="btn btn-ghost btn-xs" onclick="dismiss('notes')">Dismiss</button></div>`);
+    const items = said.slice(0, 4).map(w => `<p>${esc(pt(w))}</p>`).join('');
+    const more = said.length > 4 ? `<p>… e mais ${said.length - 4}</p>` : '';
+    messages.push(`<div class="banner banner-warn"><div>${items}${more}</div><button class="btn btn-ghost btn-xs" onclick="dismiss('notes')">Fechar</button></div>`);
   }
   put('messages', messages);
+  if (mending !== null && !state.client.checking) {
+    toast(mended(mending));
+    mending = null;
+  }
   if (checkingContainers && !jobRunning) {
     checkingContainers = false;
-    if (!problems.length) toast(`Checked: ${state.catalog?.note || 'done.'}`);
+    if (!problems.length) toast(pt(state.catalog?.note || 'Conferido.'));
   }
 }
 
@@ -364,7 +432,7 @@ function renderChampionBar(champions) {
   }
   const championGroup = document.getElementById('championGroup');
   championGroup.hidden = !isGrouped(champions) || !asList();
-  const championButtons = '<button class="filter-btn">All champions</button>'
+  const championButtons = '<button class="filter-btn">Todos os campeões</button>'
     + [...champions.keys()].map(c => `<button class="filter-btn" data-champion="${esc(c)}">${esc(championName(c))}</button>`).join('');
   put('championGroup', [championButtons]);
   for (const b of championGroup.children) b.classList.toggle('active', (b.dataset.champion ?? null) === activeChampion);
@@ -383,17 +451,17 @@ function renderContent(shown, champions) {
   if (!state.mods?.length) {
     show('no mods', () => `
       <div class="empty">
-        <h3>No mods yet</h3>
-        <p>Drop <code>.fantome</code> or <code>.modpkg</code> files anywhere, or click Import mod.</p>
-        <button class="btn btn-primary" style="margin-top:0.35rem" onclick="triggerImport()">Import mod</button>
+        <h3>Nenhuma skin ainda</h3>
+        <p>Solte arquivos <code>.fantome</code> ou <code>.modpkg</code> aqui, ou clique em Adicionar skin.</p>
+        <button class="btn btn-primary" style="margin-top:0.35rem" onclick="triggerImport()">Adicionar skin</button>
       </div>`);
     return;
   }
   if (shown.length === 0) {
     show(`none in ${activeFilter}`, () => `
       <div class="empty">
-        <h3>No mods in ${esc(catLabel(activeFilter))}</h3>
-        <p>Set the category of a mod in its settings (the gear on its card).</p>
+        <h3>Nada em ${esc(catLabel(activeFilter))}</h3>
+        <p>O tipo de um mod se escolhe na engrenagem do cartão dele.</p>
       </div>`);
     return;
   }
@@ -406,8 +474,8 @@ function renderContent(shown, champions) {
 
   // The same cards as before are changed in place, which keeps the switches moving smoothly.
   const head = asList() || activeChampion === null ? ''
-    : `<div class="champion-head"><button class="btn btn-ghost btn-xs" data-back>${BACK_SVG}Back</button><h3>${esc(championName(activeChampion))}</h3></div>`;
-  const gridKey = head + JSON.stringify(shown.map(m => [m.id, !!m.has_thumb, m.name, m.category]));
+    : `<div class="champion-head"><button class="btn btn-ghost btn-xs" data-back>${BACK_SVG}Voltar</button><h3>${esc(championName(activeChampion))}</h3></div>`;
+  const gridKey = head + JSON.stringify(shown.map(m => [m.id, !!m.has_thumb, m.name, m.category, m.champion]));
   if (!show(gridKey, () => `${head}<div class="grid">${shown.map(renderCard).join('')}</div>`)) {
     shown.forEach(updateCard);
   }
@@ -417,9 +485,11 @@ function renderContent(shown, champions) {
 function updateCard(m) {
   const card = document.querySelector(`.card[data-mod-id="${CSS.escape(m.id)}"]`);
   if (!card) return;
-  card.classList.toggle('enabled', !!m.enabled);
+  card.classList.toggle('enabled', isOn(m));
   const sw = card.querySelector('.switch');
-  if (sw) sw.setAttribute('aria-checked', m.enabled ? 'true' : 'false');
+  if (sw) sw.setAttribute('aria-checked', String(isOn(m)));
+  const use = card.querySelector('.card-use');
+  if (use) use.outerHTML = useButton(m);
   const dot = card.querySelector('.live-dot');
   if (dot) dot.style.display = m.applied ? '' : 'none';
   // Rebuilt only when its content changes (keeps an open popover open).
@@ -448,31 +518,31 @@ function skipNotice(m) {
   const names = [...new Set(m.skipped.map(shortFileLabel).filter(Boolean))];
   const shown = names.slice(0, 3);
   const rest = n - shown.length;
-  const list = shown.length ? ` (${shown.join(', ')}${rest > 0 ? ` +${rest} more` : ''})` : '';
-  return `Installed without ${n} file${n === 1 ? '' : 's'}${list}: the game keeps the original for ${n === 1 ? 'it' : 'them'}.`;
+  const list = shown.length ? ` (${shown.join(', ')}${rest > 0 ? ` +${rest}` : ''})` : '';
+  return `Aplicado sem ${n} arquivo${n === 1 ? '' : 's'}${list}: nesses, fica o original do jogo.`;
 }
 const detailsHtml = (details) => details
-  ? `<details class="details"><summary>Details</summary><p>${esc(details)}</p></details>` : '';
+  ? `<details class="details"><summary>Detalhes</summary><p>${esc(details)}</p></details>` : '';
 // The badge of a card: why the mod can't be installed, that it is outdated, or what may look different in the
 // game.
 function cardBadge(m) {
   const notes = m.warnings || [];
   const pill = (kind, label, name, text) => `<span class="card-warn-wrap"><button type="button" class="card-warn ${kind}" aria-label="${name}: ${esc(m.name)}">${kind === 'repaired' ? '' : WARN_SVG}<span>${label}</span></button><div class="card-warn-pop" role="tooltip">${text}</div></span>`;
-  const list = notes.length ? `<div class="card-warn-head">${WARN_SVG}<span>Applied with notes</span></div><ul>${notes.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '';
-  if (m.refused) return pill('refused', "Can't install", "Can't install", esc(m.refused.text));
-  const old = m.outdated ? `<p>${esc(m.outdated.text)}</p>` : '';
-  if (m.outdated && !m.outdated.repaired) return pill('', 'Outdated', 'Outdated', old + list);
-  if (notes.length) return pill('', String(notes.length), `${notes.length} note${notes.length === 1 ? '' : 's'}`, old + list);
-  return old && pill('repaired', 'Repaired', 'Repaired', old);
+  const list = notes.length ? `<div class="card-warn-head">${WARN_SVG}<span>Aplicado com avisos</span></div><ul>${notes.map(w => `<li>${esc(pt(w))}</li>`).join('')}</ul>` : '';
+  if (m.refused) return pill('refused', 'Quebrada', 'Não pode ser instalada', esc(pt(m.refused.text)));
+  const old = m.outdated ? `<p>${esc(pt(m.outdated.text))}</p>` : '';
+  if (m.outdated && !m.outdated.repaired) return pill('', 'Desatualizada', 'Desatualizada', old + list);
+  if (notes.length) return pill('', String(notes.length), `${notes.length} aviso${notes.length === 1 ? '' : 's'}`, old + list);
+  return old && pill('repaired', 'Consertada', 'Consertada', old);
 }
 // Everything there is to say about a mod, for its settings.
 function modNotes(m) {
-  const refused = m.refused ? `<li class="refused">${esc(m.refused.text)}${detailsHtml(m.refused.details)}</li>` : '';
-  return refused + [m.outdated?.text, ...(m.warnings || []), skipNotice(m), ...(m.notes || [])].filter(Boolean).map(w => `<li>${esc(w)}</li>`).join('');
+  const refused = m.refused ? `<li class="refused">${esc(pt(m.refused.text))}${detailsHtml(m.refused.details)}</li>` : '';
+  return refused + [m.outdated?.text, ...(m.warnings || []), skipNotice(m), ...(m.notes || [])].filter(Boolean).map(w => `<li>${esc(pt(w))}</li>`).join('');
 }
 
 function renderChampion(c, itsMods) {
-  const on = itsMods.filter(m => m.enabled).length;
+  const on = itsMods.filter(isOn).length;
   const withPicture = itsMods.find(m => m.has_thumb);
   const picture = c ? `/champion/${encodeURIComponent(c)}`
     : withPicture && `/api/thumb/${encodeURIComponent(withPicture.id)}`;
@@ -480,14 +550,20 @@ function renderChampion(c, itsMods) {
     <button class="champion ${on ? 'enabled' : ''}" data-champion="${esc(c)}">
       <span class="champion-face">${esc(championName(c).slice(0, 2))}${picture ? `<img src="${picture}" alt="" draggable="false" onerror="this.remove()" />` : ''}</span>
       <span class="champion-name">${esc(championName(c))}</span>
-      <span class="champion-count">${itsMods.length} skin${itsMods.length === 1 ? '' : 's'}${on ? ` · <b>${on} on</b>` : ''}</span>
+      <span class="champion-count">${itsMods.length} skin${itsMods.length === 1 ? '' : 's'}${on ? ` · <b>${on} na seleção</b>` : ''}</span>
     </button>`;
+}
+
+// Put a skin on its champion without the champion select, or take it off.
+function useButton(m) {
+  const title = m.enabled ? 'Voltar à skin oficial' : 'Usar esta skin já, sem passar pela seleção de campeões';
+  return `<button class="btn btn-xs card-use ${m.enabled ? 'btn-primary' : 'btn-outline'}" title="${title}" aria-pressed="${!!m.enabled}" ${m.available ? '' : 'disabled'} onclick="useSkin('${esc(m.id)}')">${m.enabled ? 'Em uso' : 'Usar'}</button>`;
 }
 
 function renderCard(m) {
   const subParts = [];
   if (m.champion) subParts.push(championName(m.champion));
-  if (m.author) subParts.push('by ' + m.author);
+  if (m.author) subParts.push('por ' + m.author);
   else subParts.push(fmtMb(m.file_size));
 
   const preview = m.has_thumb
@@ -495,23 +571,25 @@ function renderCard(m) {
     : `<div class="card-placeholder"><div class="glyph">${esc((m.champion || m.name || '?').slice(0, 2))}</div><div style="font-size:0.72rem">${esc(fmtMb(m.file_size))}</div></div>`;
 
   return `
-    <div class="card ${m.enabled ? 'enabled' : ''}" data-mod-id="${esc(m.id)}">
+    <div class="card ${isOn(m) ? 'enabled' : ''}" data-mod-id="${esc(m.id)}">
       <div class="card-preview">
         ${preview}
-        <span class="card-badge">${esc(catLabel(m.category))}</span>
-        <button class="card-del" title="Remove mod" aria-label="Remove mod" onclick="askDelete('${esc(m.id)}')">${TRASH_SVG}</button>
+        <span class="card-badge" data-tag="${esc(m.category)}">${esc(catLabel(m.category))}</span>
+        ${m.champion ? `<img class="card-champion" src="/champion/${encodeURIComponent(m.champion)}" alt="${esc(championName(m.champion))}" title="${esc(championName(m.champion))}" draggable="false" onerror="this.remove()" />` : ''}
+        <button class="card-del" title="Remover" aria-label="Remover ${esc(m.name)}" onclick="askDelete('${esc(m.id)}')">${TRASH_SVG}</button>
       </div>
       <div class="card-footer">
         <div class="card-meta">
           <div class="card-title" title="${esc(m.name)}">${esc(m.name)}</div>
           <div class="card-sub">
-            <span class="live-dot" title="Currently active in League" style="${m.applied ? '' : 'display:none'}"></span>
+            <span class="live-dot" title="Está no jogo agora" style="${m.applied ? '' : 'display:none'}"></span>
             <span class="card-warn-slot">${cardBadge(m)}</span>
             <span class="card-sub-text" title="${esc(subParts.join(' · '))}">${esc(subParts.join(' · '))}</span>
           </div>
         </div>
-        <button class="btn btn-ghost btn-icon card-gear" title="Mod settings" aria-label="Settings of ${esc(m.name)}" onclick="openModSettings('${esc(m.id)}')">${GEAR_SVG}</button>
-        <button class="switch" role="switch" aria-checked="${m.enabled ? 'true' : 'false'}" aria-label="Toggle ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
+        <button class="btn btn-ghost btn-icon card-gear" title="Ajustes, conserto e versão nova" aria-label="Ajustes de ${esc(m.name)}" onclick="openModSettings('${esc(m.id)}')">${GEAR_SVG}</button>
+        ${m.is_skin ? useButton(m) : ''}
+        <button class="switch" role="switch" aria-checked="${isOn(m)}" title="${m.is_skin ? 'Aparece na seleção de campeões' : 'Entra no jogo'}" aria-label="Habilitar ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
           <span class="switch-thumb"></span>
         </button>
       </div>
@@ -521,6 +599,12 @@ function renderCard(m) {
 // A new version of Magnolia: its setup runs once the window is closed.
 document.getElementById('banners').addEventListener('click', async (e) => {
   if (e.target.closest('[data-release]')) api('POST', '/api/open-release').catch(e => fail(e.message));
+  if (e.target.closest('[data-resume]')) act('/api/resume');
+  if (e.target.closest('[data-end-search]')) act('/api/end-search');
+  if (e.target.closest('[data-swap]')) {
+    const { id, found } = state.client.hunt;
+    if (await act('/api/replace', { old: id, new: found })) act('/api/end-search');
+  }
   if (e.target.closest('[data-later]')) {
     updateLater = state.update.version;
     render();
@@ -550,11 +634,11 @@ const findMod = (id) => state?.mods?.find(m => m.id === id);
 function askCategories(added) {
   const rows = added.filter(a => findMod(a.id));
   if (!rows.length) return;
-  document.getElementById('categoryTitle').textContent = rows.length > 1 ? 'Choose the categories' : 'Choose a category';
+  document.getElementById('categoryTitle').textContent = rows.length > 1 ? 'Quais são os tipos?' : 'Qual é o tipo?';
   document.getElementById('newMods').innerHTML = rows.map(({ id, earlier }) => {
     const m = findMod(id);
-    const other = findMod(earlier) ? `<div class="new-mod earlier"><span>Your library has another version of it.</span><button class="btn btn-outline btn-xs" onclick="replaceEarlier('${esc(earlier)}', '${esc(id)}', this)">Replace it</button></div>` : '';
-    return `<div class="new-mod"><span title="${esc(m.name)}">${esc(m.name)}</span><select class="input" data-id="${esc(id)}" aria-label="Category of ${esc(m.name)}" onchange="setCategory(this)">${categoryOptions(m.category)}</select></div>${other}`;
+    const other = findMod(earlier) ? `<div class="new-mod earlier"><span>Você já tem outra versão deste mod.</span><button class="btn btn-outline btn-xs" onclick="replaceEarlier('${esc(earlier)}', '${esc(id)}', this)">Trocar por esta</button></div>` : '';
+    return `<div class="new-mod"><span title="${esc(m.name)}">${esc(m.name)}</span><select class="input" data-id="${esc(id)}" aria-label="Tipo de ${esc(m.name)}" onchange="setCategory(this)">${categoryOptions(m.category)}</select></div>${other}`;
   }).join('');
   openDialog('categoryOverlay');
 }
@@ -568,7 +652,7 @@ window.replaceEarlier = async (old, id, button) => {
   const done = await act('/api/replace', { old, new: id }, 'categoryError');
   button.disabled = false;
   if (!done) return;
-  button.closest('.new-mod').innerHTML = '<span>Replaced the other version.</span>';
+  button.closest('.new-mod').innerHTML = '<span>A outra versão foi trocada por esta.</span>';
   const select = document.querySelector(`#newMods select[data-id="${CSS.escape(id)}"]`);
   select.value = findMod(id)?.category || select.value;
 };
@@ -595,14 +679,44 @@ document.getElementById('modForm').onsubmit = async (e) => {
 window.toggleMod = async (id) => {
   const m = findMod(id);
   if (!m) return;
-  const enabled = !m.enabled;
+  const enabled = !isOn(m);
   const seq = ++toggleSeq;
   pendingToggles.set(id, { enabled, seq });
-  m.enabled = enabled;
+  applyPendingToggles(state);
   render();
-  await act('/api/toggle', { id, enabled });
+  await (m.is_skin ? act('/api/offer', { id, available: enabled }) : act('/api/toggle', { id, enabled }));
   if (pendingToggles.get(id)?.seq === seq) pendingToggles.delete(id);
   refresh();
+};
+
+window.useSkin = (id) => {
+  const m = findMod(id);
+  if (m) act('/api/use', { champion: m.champion, id: m.enabled ? null : id });
+};
+
+// Look at mods again and mend them: `mending` is the id of one, or '' for all, until that is done.
+let mending = null;
+async function mend(id, errorId) {
+  if (!await act('/api/mend', id ? { id } : {}, errorId)) return;
+  mending = id;
+  closeDialog();
+  render();
+}
+function mended(id) {
+  if (id) {
+    const m = findMod(id);
+    if (!m) return '';
+    if (m.refused) return pt(m.refused.text);
+    if (m.outdated) return m.outdated.repaired ? `${m.name}: consertada.` : `${m.name}: consertei o que dava. Busque uma versão nova para o resto.`;
+    return `${m.name}: nenhum problema.`;
+  }
+  const count = (is) => state.mods.filter(is).length;
+  return `Consertadas: ${count(m => !m.refused && m.outdated?.repaired)} · Precisam de versão nova: ${count(m => !m.refused && m.outdated && !m.outdated.repaired)} · Quebradas: ${count(m => m.refused)}`;
+}
+document.getElementById('mendAllBtn').onclick = () => mend('');
+document.getElementById('modMend').onclick = () => mend(editTarget.id, 'modError');
+document.getElementById('modNewer').onclick = async () => {
+  if (await act('/api/find-newer', { id: editTarget.id }, 'modError')) closeDialog();
 };
 
 async function importPaths(paths) {
@@ -620,8 +734,8 @@ async function importPaths(paths) {
   localProblems = imported.problems;
   render();
   const n = imported.already.length;
-  if (n === 1) toast(`"${imported.already[0]}" is already in your library.`);
-  if (n > 1) toast(`${n} of these mods are already in your library.`);
+  if (n === 1) toast(`Você já tem "${imported.already[0]}".`);
+  if (n > 1) toast(`Você já tem ${n} destes mods.`);
   askCategories(imported.new);
 }
 
@@ -652,7 +766,6 @@ document.getElementById('delConfirm').onclick = () => {
 // Buttons
 document.getElementById('importBtn').onclick = window.triggerImport;
 document.getElementById('reloadBtn').onclick = refresh;
-document.getElementById('discordBtn').onclick = () => api('POST', '/api/open-discord').catch(() => {});
 document.getElementById('folderBtn').onclick = () => api('POST', '/api/open-folder').catch(() => {});
 document.getElementById('disableAllBtn').onclick = () => act('/api/disable-all');
 document.getElementById('patcherBtn').onclick = () => {
@@ -699,14 +812,16 @@ function openSettings() {
   if (!state) return;
   document.getElementById('gameDirInput').value = state.settings.game_dir || '';
   document.getElementById('localeInput').value = state.settings.locale || '';
-  document.getElementById('catalogNote').textContent = state.catalog?.note || '';
-  document.getElementById('catalogTip').title = ['Older game files that give large mods the room they need. Checked again after each patch.', state.catalog?.details].filter(Boolean).join('\n');
+  document.getElementById('catalogNote').textContent = pt(state.catalog?.note);
+  document.getElementById('catalogTip').title = ['Arquivos antigos do jogo que dão espaço aos mods grandes. São conferidos de novo a cada patch.', state.catalog?.details].filter(Boolean).join('\n');
   const modes = state.settings.modes || [];
   document.getElementById('modesList').innerHTML = modes.length
     ? modes.map(m => `<label><input type="checkbox" data-mode="${esc(m.key)}" ${m.played ? 'checked' : ''}/> ${esc(m.label)}</label>`).join('')
-    : '<span class="hint">The install could not be read.</span>';
+    : '<span class="hint">O jogo instalado não pôde ser lido.</span>';
   document.getElementById('reduceTextures').checked = !!state.settings.allow_reduced_textures;
   document.getElementById('stopOnClose').checked = !!state.settings.stop_on_close;
+  document.getElementById('hideLocked').checked = !!state.settings.look.hide_locked;
+  document.getElementById('appVersion').textContent = state.client.version;
   document.getElementById('catalogRefresh').disabled = !!state.job?.running;
   openDialog('settingsOverlay');
 }
@@ -727,6 +842,15 @@ document.getElementById('catalogRefresh').onclick = async () => {
   checkingContainers = true;
   render();
 };
+document.getElementById('checkUpdate').onclick = async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  if (await act('/api/check-update', undefined, 'settingsError')) {
+    closeDialog();
+    if (!state.update) toast(`Você já tem a versão mais nova (${state.client.version}).`);
+  }
+  button.disabled = false;
+};
 document.getElementById('settingsSave').onclick = async (e) => {
   const button = e.currentTarget;
   const game_dir = document.getElementById('gameDirInput').value.trim();
@@ -740,7 +864,8 @@ document.getElementById('settingsSave').onclick = async (e) => {
   const boxes = [...document.querySelectorAll('#modesList input[data-mode]')];
   if (boxes.length) body.played_modes = boxes.filter(b => b.checked).map(b => b.dataset.mode);
   button.disabled = true;
-  if (await act('/api/settings', body, 'settingsError')) closeDialog();
+  const hide_locked = document.getElementById('hideLocked').checked;
+  if (await act('/api/look', { hide_locked }, 'settingsError') && await act('/api/settings', body, 'settingsError')) closeDialog();
   button.disabled = false;
 };
 

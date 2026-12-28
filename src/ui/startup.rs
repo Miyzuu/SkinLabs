@@ -127,6 +127,7 @@ pub(super) fn open(state_dir: &Path) -> Result<SharedApp> {
         update: Mutex::default(),
         setup: Mutex::default(),
         token: launch_token(),
+        client: Default::default(),
         state_dir,
     })
 }

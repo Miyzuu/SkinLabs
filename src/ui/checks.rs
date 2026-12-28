@@ -155,6 +155,14 @@ impl SharedApp {
         self.refused.lock().unwrap().remove(&m.id);
     }
 
+    /// Look at `m` from the beginning the next time.
+    pub(super) fn forget_conditions(&self, m: &LibraryMod) {
+        let of_mod = format!("{}|", m.mod_path);
+        let under = under_mark(&m.mod_path);
+        self.conditions_cache.lock().unwrap().retain(|k, _| !(k.starts_with(&of_mod) || k.contains(&under)));
+        self.refused.lock().unwrap().remove(&m.id);
+    }
+
     /// Forget what is known about every mod (it depends on the game-mode setting).
     pub(super) fn clear_conditions_cache(&self) {
         self.conditions_cache.lock().unwrap().clear();

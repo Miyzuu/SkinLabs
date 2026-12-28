@@ -1,6 +1,7 @@
 //! What each request of the page does.
 
 use super::checks::check_library;
+use super::client;
 use super::containers::{check_catalog, spawn_catalog_refresh};
 use super::dialogs::{pick_game_folder, pick_mod_files};
 use super::http::{Request, Response};
@@ -11,7 +12,7 @@ use super::messages::{Problem, LEAGUE_RUNS};
 use super::preview::{portrait, thumbnail};
 use super::settings::{change_look, change_settings};
 use super::state::SharedApp;
-use super::update::prepare;
+use super::update::{check_now, prepare};
 use super::view::page_state;
 use crate::apply::state::is_league_running;
 use crate::log;
@@ -30,23 +31,24 @@ const LOGO_PNG: &[u8] = include_bytes!("../../assets/magnolia.png");
 pub(super) const TOKEN_PLACEHOLDER: &str = "__MAGNOLIA_TOKEN__";
 /// The class of the page: `dark` or nothing.
 pub(super) const THEME_PLACEHOLDER: &str = "__MAGNOLIA_THEME__";
-/// The Discord invite opened by the header button.
-pub(super) const DISCORD_URL: &str = "https://discord.gg/p28UYChFns";
 
 /// A request that was refused: HTTP status and why.
-struct Refused(&'static str, String);
+pub(super) struct Refused(pub(super) &'static str, pub(super) String);
 
 /// It can't be done as asked.
-fn invalid(e: impl std::fmt::Display) -> Refused {
+pub(super) fn invalid(e: impl std::fmt::Display) -> Refused {
     Refused("400 Bad Request", format!("{e:#}"))
 }
 
 /// It can't be done now.
-fn not_now(e: impl std::fmt::Display) -> Refused {
+pub(super) fn not_now(e: impl std::fmt::Display) -> Refused {
     Refused("409 Conflict", format!("{e:#}"))
 }
 
 pub(super) fn answer(app: &Arc<SharedApp>, request: &Request) -> Response {
+    if request.path.starts_with(client::PREFIX) {
+        return client::answer(app, request);
+    }
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/") => {
             let theme = if app.settings.lock().unwrap().look.dark { "dark" } else { "" };
@@ -92,7 +94,34 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
             Ok(json!({ "paths": paths }))
         }
         "/api/import-paths" => with_body(import),
-        "/api/patcher/start" => spawn_apply_job(app.clone()).map(|()| page_state(app)).map_err(not_now),
+        "/api/patcher/start" => client::refuse_when_stopped(app)
+            .and_then(|()| spawn_apply_job(app.clone()).map_err(not_now))
+            .map(|()| page_state(app)),
+        "/api/resume" => {
+            client::resume(app);
+            Ok(page_state(app))
+        }
+        "/api/offer" => with_body(|app, body| {
+            let on = body.get("available").and_then(Value::as_bool).unwrap_or(false);
+            client::offer(app, text(body, "id"), on).map(|()| page_state(app))
+        }),
+        "/api/use" => with_body(|app, body| {
+            let id = body.get("id").and_then(Value::as_str);
+            client::choose(app, &text(body, "champion").to_ascii_lowercase(), id).map(|()| page_state(app))
+        }),
+        "/api/mend" => {
+            with_body(|app, body| client::mend(app, body.get("id").and_then(Value::as_str)).map(|()| page_state(app)))
+        }
+        "/api/find-newer" => with_body(|app, body| {
+            let page = client::hunt(app, text(body, "id"))?;
+            explore("", Path::new(&page));
+            Ok(page_state(app))
+        }),
+        "/api/end-search" => {
+            client::end_hunt(app);
+            Ok(page_state(app))
+        }
+        "/api/check-update" => check_now(app).map_err(not_now).map(|()| page_state(app)),
         "/api/patcher/stop" => spawn_restore_job(app.clone()).map(|()| page_state(app)).map_err(not_now),
         "/api/catalog/refresh" => with_body(refresh_catalog),
         "/api/settings" => with_body(settings),
@@ -122,10 +151,6 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
             }
             Ok(json!({ "ok": true }))
         }
-        "/api/open-discord" => {
-            explore("", Path::new(DISCORD_URL));
-            Ok(json!({ "ok": true }))
-        }
         // An error of the page itself.
         "/api/page-error" => with_body(|_, body| {
             log::error(format!("page: {}", text(body, "text")));
@@ -142,12 +167,12 @@ fn explore(how: &str, path: &Path) {
     let _ = Command::new("explorer").raw_arg(format!("{how}\"{}\"", path.trim_start_matches(r"\\?\"))).spawn();
 }
 
-fn text<'v>(body: &'v Value, key: &str) -> &'v str {
+pub(super) fn text<'v>(body: &'v Value, key: &str) -> &'v str {
     body.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
 /// Refuse to change the mods in the game while League runs, before the library changes.
-fn unless_league_runs(app: &SharedApp) -> Result<(), Refused> {
+pub(super) fn unless_league_runs(app: &SharedApp) -> Result<(), Refused> {
     let running = is_league_running();
     *app.league_cache.lock().unwrap() = (running, std::time::Instant::now());
     if running {
@@ -165,6 +190,7 @@ fn disable_all(app: &Arc<SharedApp>) -> Result<Value, Refused> {
         let mut mods = app.mods.lock().unwrap();
         for m in mods.iter_mut() {
             m.enabled = false;
+            m.available &= !client::is_champion_skin(m);
         }
         let _ = app.save_library(&mods);
     }
@@ -229,7 +255,7 @@ fn delete(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
 }
 
 /// Import mod files the user chose; the answer also says what became of each.
-fn import(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
+pub(super) fn import(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
     let paths = body.get("paths").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
     let (mut new, mut already, mut problems) = (Vec::new(), Vec::new(), Vec::new());
     for path in paths.map(PathBuf::from) {

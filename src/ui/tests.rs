@@ -1,18 +1,19 @@
 use super::checks::*;
+use super::client::*;
 use super::close::*;
 use super::containers::*;
 use super::http::*;
 use super::jobs::*;
+use super::last_match::says_corrupt;
 use super::library::*;
 use super::messages::*;
 use super::notes::*;
 use super::repair::*;
 use super::routes::*;
 use super::settings::*;
-use super::signature::signer;
 use super::startup::*;
 use super::state::*;
-use super::update::{download, newer, open_signed};
+use super::update::{check_sum, newer, swap};
 use super::view::*;
 use crate::apply::state::tests::shared::Applied;
 use crate::catalog::Catalog;
@@ -130,6 +131,7 @@ fn test_app(name: &str) -> (SharedApp, PathBuf) {
         update: Mutex::default(),
         setup: Mutex::default(),
         token: "t".into(),
+        client: Default::default(),
     };
     (app, dir)
 }
@@ -203,24 +205,12 @@ fn reduced_texture_setting_is_saved_and_resyncs() {
 #[test]
 fn page_has_the_reduced_texture_toggle() {
     assert_eq!(INDEX_HTML.matches(r#"id="reduceTextures""#).count(), 1);
-    assert!(INDEX_HTML.contains("Lower texture quality when a mod doesn't fit"));
+    assert!(INDEX_HTML.contains("Diminuir a qualidade das texturas quando um mod não couber"));
     assert!(APP_JS.contains("getElementById('reduceTextures').checked = !!state.settings.allow_reduced_textures"));
     assert!(APP_JS.contains("allow_reduced_textures: document.getElementById('reduceTextures').checked"));
     assert_eq!(INDEX_HTML.matches(r#"id="stopOnClose""#).count(), 1);
     assert!(APP_JS.contains("getElementById('stopOnClose').checked = !!state.settings.stop_on_close"));
     assert!(APP_JS.contains("stop_on_close: document.getElementById('stopOnClose').checked"));
-}
-
-/// The Discord button sits immediately to the left of Settings and opens the invite link.
-#[test]
-fn discord_button_is_left_of_settings() {
-    let discord = INDEX_HTML.find(r#"id="discordBtn""#).expect("discordBtn in index.html");
-    let settings = INDEX_HTML.find(r#"id="settingsBtn""#).expect("settingsBtn in index.html");
-    assert!(discord < settings, "discordBtn must appear before settingsBtn");
-    assert!(!INDEX_HTML[discord + 1..settings].contains("id=\""), "discordBtn must be directly left of settingsBtn");
-    assert!(APP_JS.contains("getElementById('discordBtn').onclick"));
-    assert!(APP_JS.contains("/api/open-discord"));
-    assert_eq!(DISCORD_URL, "https://discord.gg/p28UYChFns");
 }
 
 /// A refusal in plain words: the setting that may lift it only for size and while it is off, the
@@ -511,6 +501,8 @@ fn library_mod(id: &str, path: &Path, enabled: bool) -> LibraryMod {
         enabled_at: 0,
         added_at: 0,
         missing_files: None,
+        available: true,
+        skins: None,
     }
 }
 
@@ -1078,77 +1070,223 @@ fn a_league_log_tells_how_the_match_ended() {
     assert_eq!(read_game_log(""), (false, Vec::new()));
 }
 
-/// GitHub's answer about a release with the setup of `version`.
-fn github_says(tag: &str, version: &str) -> serde_json::Value {
-    let name = format!("Magnolia_Setup_{version}.exe");
-    serde_json::json!({ "tag_name": tag, "assets": [
-        { "name": "notes.txt", "browser_download_url": "https://x/notes.txt" },
-        { "name": name, "browser_download_url": format!("https://x/{name}") },
-    ] })
+// SkinLabs
+
+/// Only the page of the League client gets answers under `/client/`, with the token, and it may read them.
+#[test]
+fn the_client_needs_its_origin_and_the_token() {
+    use std::io::{Read, Write};
+    for bad in [
+        "https://127.0.0.1",
+        "https://127.0.0.1:",
+        "https://127.0.0.1:12x",
+        "http://127.0.0.1:1",
+        "https://127.0.0.1:1.evil.example",
+        "https://evil.example",
+    ] {
+        assert!(client_origin(bad).is_none(), "{bad}");
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let ask = |method: &str, path: &str, more: &str| {
+        let mut page = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(page, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{more}\r\n").unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        serve(&stream, "tok", |_| Response::ok("text/plain", "answered"));
+        drop(stream);
+        let mut said = String::new();
+        page.read_to_string(&mut said).unwrap();
+        said
+    };
+    let client = "Origin: https://127.0.0.1:52011\r\n";
+    let token = "X-Magnolia-Token: tok\r\n";
+    let good = ask("GET", "/client/mods/briar", &format!("{client}{token}"));
+    assert!(good.starts_with("HTTP/1.1 200") && good.ends_with("answered"), "{good}");
+    assert!(good.contains("Access-Control-Allow-Origin: https://127.0.0.1:52011\r\n"), "{good}");
+    let before = ask("OPTIONS", "/client/select", client);
+    assert!(before.starts_with("HTTP/1.1 204") && before.contains("x-magnolia-token"), "{before}");
+    // A refusal can be read too, or the plugin would not know why.
+    let no_token = ask("GET", "/client/mods/briar", client);
+    assert!(no_token.starts_with("HTTP/1.1 403") && no_token.contains("Allow-Origin"), "{no_token}");
+    for more in [token.to_string(), format!("Origin: https://evil.example\r\n{token}")] {
+        let said = ask("GET", "/client/mods/briar", &more);
+        assert!(said.starts_with("HTTP/1.1 403") && !said.contains("Allow-Origin"), "{said}");
+    }
+    // The rest of the app stays closed to the client.
+    let api = ask("GET", "/api/state", &format!("{client}{token}"));
+    assert!(api.starts_with("HTTP/1.1 403") && !api.contains("Allow-Origin"), "{api}");
 }
 
-/// Only a higher version is an update, by its numbers and not by its letters.
+/// Choosing a skin takes the champion's other one off, whatever else is on stays; so does choosing none.
 #[test]
-fn newer_releases_are_found() {
-    let found = |tag: &str, current: &str| newer(&github_says(tag, "1.10.0"), current).map(|r| r.version);
-    assert_eq!(found("1.10.0", "1.9.3").as_deref(), Some("1.10.0"));
-    assert_eq!(found("v1.10.0", "1.0.0").as_deref(), Some("1.10.0"));
-    for (tag, current) in [("1.10.0", "1.10.0"), ("1.10.0", "1.11.0"), ("1.10.0", "2.0.0")] {
-        assert_eq!(found(tag, current), None, "{tag} over {current}");
+fn one_custom_skin_for_each_champion() {
+    let s = Applied::new("for_app_choose");
+    let (app, dir) = app_with("choose", &s);
+    *app.patcher_active.lock().unwrap() = false;
+    {
+        let mut mods = app.mods.lock().unwrap();
+        mods[0].enabled = false;
+        for id in ["b", "m"] {
+            mods.push(library_mod(id, &s.mod_path(id), false));
+        }
+        for m in mods.iter_mut().filter(|m| m.id != "m") {
+            (m.category, m.champion) = ("skin".into(), Some("briar".into()));
+        }
+        mods[2].enabled = true;
     }
-    for odd in ["", "1.10", "1.10.0.1", "1.10.0-beta", "latest", "../1.10.0", "1.-1.0"] {
-        assert_eq!(found(odd, "1.0.0"), None, "{odd}");
+    let on =
+        || -> Vec<String> { app.mods.lock().unwrap().iter().filter(|m| m.enabled).map(|m| m.id.clone()).collect() };
+    let choose = |id: Option<&str>| {
+        let done = super::client::choose(&app, "briar", id).map_err(|e| e.1);
+        (done, finished(&app))
+    };
+    // The first choice starts the patcher.
+    let (done, job) = choose(Some("a"));
+    assert!(done.is_ok() && on() == ["a", "m"] && s.shown() && s.shows("m"), "{done:?} {job:?}");
+    let (done, job) = choose(Some("b"));
+    assert!(done.is_ok() && on() == ["b", "m"] && s.shows("b") && !s.shown(), "{done:?} {job:?}");
+    // One that is not there, not for this champion or not offered changes nothing.
+    app.mods.lock().unwrap()[0].available = false;
+    for id in ["nothing", "m", "a"] {
+        assert!(choose(Some(id)).0.is_err() && on() == ["b", "m"], "{id}");
     }
-    assert!(newer(&serde_json::json!({ "message": "Not Found" }), "1.0.0").is_none());
-
-    let release = newer(&github_says("1.10.0", "1.10.0"), "1.0.0").unwrap();
-    assert_eq!(release.page(), "https://github.com/Alban1911/Magnolia/releases/tag/1.10.0");
-    // The page is told nothing it could use to download something else.
-    assert_eq!(serde_json::to_value(&release).unwrap(), serde_json::json!({"version": "1.10.0", "can_install": false}));
-}
-
-/// A signature counts as long as the file is what was signed.
-#[test]
-fn signatures_are_checked() {
-    let own = std::env::current_exe().unwrap();
-    assert_eq!(signer(&own, false), None, "nobody signs the tests");
-    assert_eq!(signer(Path::new("C:/no/such.exe"), false), None);
-
-    let edge = Path::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe");
-    if !edge.is_file() {
-        return;
-    }
-    assert_eq!(signer(edge, false).as_deref(), Some("Microsoft Corporation"));
-    let dir = std::env::temp_dir().join(format!("magnolia_signed_{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let copy = dir.join("copy.exe");
-    let mut bytes = fs::read(edge).unwrap();
-    fs::write(&copy, &bytes).unwrap();
-    assert_eq!(signer(&copy, false).as_deref(), Some("Microsoft Corporation"));
-    let middle = bytes.len() / 2;
-    bytes[middle] ^= 1;
-    fs::write(&copy, &bytes).unwrap();
-    assert_eq!(signer(&copy, false), None, "one bit was changed");
+    // No longer offered: out of the game.
+    assert!(offer(&app, "b", false).is_ok());
+    finished(&app);
+    assert!(on() == ["m"] && !s.shows("b") && s.shows("m"));
+    assert!(offer(&app, "b", true).is_ok() && on() == ["m"]);
+    choose(Some("b"));
+    let (done, job) = choose(None);
+    assert!(done.is_ok() && on() == ["m"] && !s.shows("b") && s.shows("m"), "{done:?} {job:?}");
+    // Stopped after a match with corrupt files: only the user starts it again.
+    fs::write(app.state_dir.join("stopped.txt"), "").unwrap();
+    assert!(choose(Some("b")).0.is_err() && on() == ["m"]);
+    resume(&app);
+    assert!(choose(Some("b")).0.is_ok() && on() == ["b", "m"]);
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// The setup of 1.0.0, from GitHub: accepted from its publisher only, and closed to changes from then on.
 #[test]
-#[ignore = "uses the network"]
-fn a_setup_is_downloaded_and_checked() {
-    let dir = std::env::temp_dir().join(format!("magnolia_setup_{}", std::process::id()));
-    let url = "https://github.com/Alban1911/Magnolia/releases/download/1.0.0/Magnolia_Setup_1.0.0.exe";
-    let refused = download(url, &dir, "Somebody Else").err().unwrap().to_string();
-    assert!(refused.contains("signed by") && refused.contains("not by Somebody Else"), "{refused}");
-    let path = dir.join("Magnolia_Setup.exe");
-    let publisher = signer(&path, true).unwrap();
-    let setup = download(url, &dir, &publisher).unwrap();
-    assert!(fs::write(&path, b"something else").is_err());
-    drop(setup);
-    let mut bytes = fs::read(&path).unwrap();
-    let last = bytes.len() / 2;
-    bytes[last] ^= 1;
-    fs::write(&path, &bytes).unwrap();
-    assert!(open_signed(path, &publisher).err().unwrap().to_string().contains("missing or not valid"));
+fn a_match_with_corrupt_files_is_recognized() {
+    assert!(says_corrupt("1.0|ERROR| FATAL ERROR - Installation is corrupt\nx.wad"));
+    assert!(!says_corrupt("1.0|ERROR| BuffHashMap::HashToName\n2.0|ALWAYS| r3dRenderLayer::Close() exit"));
+}
+
+/// The skins of the champion itself count; those of its companions only when there are no others.
+#[test]
+fn a_mod_knows_the_skins_it_shows_on() {
+    let bin = |champion: &str, character: &str, skin_id| crate::planning::asset::DetectedSkinBin {
+        champion: champion.into(),
+        character: character.into(),
+        skin_id,
+        entry_index: 0,
+    };
+    let bins = [
+        bin("Annie", "annie", 3),
+        bin("Annie", "annie", 0),
+        bin("Annie", "annietibbers", 7),
+        bin("jinx", "jinxmine", 2),
+        bin("jinx", "jinxmine", 4),
+    ];
+    let skins = skins_of(&bins);
+    assert_eq!((skins["annie"].as_slice(), skins["jinx"].as_slice()), ([0, 3].as_slice(), [2, 4].as_slice()));
+}
+
+/// The library of Magnolia is taken over once, with its files under our name, and what Magnolia has in the game
+/// stays its own.
+#[test]
+fn the_library_of_magnolia_is_copied() {
+    let (_, dir) = test_app("adopt");
+    let (theirs, ours) = (dir.join("Magnolia"), dir.join("SkinLabs"));
+    for folder in ["library/mods", "library/thumbs", "cache/wads", "cache/refs", "cache/update", "backups"] {
+        fs::create_dir_all(theirs.join(folder)).unwrap();
+        fs::write(theirs.join(folder).join("x"), folder).unwrap();
+    }
+    assert!(!adopt_magnolia(&theirs, &ours).unwrap() && !ours.exists());
+    let there = fs::canonicalize(&theirs).unwrap().join("library").join("mods").join("x");
+    let mut inside = library_mod("x", &there, true);
+    inside.missing_files = Some(2);
+    let outside = library_mod("y", Path::new("D:/mods/y.fantome"), false);
+    fs::write(theirs.join("library.json"), serde_json::to_string(&[inside, outside]).unwrap()).unwrap();
+    fs::write(theirs.join("active_state.json"), "{}").unwrap();
+    assert!(adopt_magnolia(&theirs, &ours).unwrap());
+    let mods: Vec<LibraryMod> = serde_json::from_str(&fs::read_to_string(ours.join("library.json")).unwrap()).unwrap();
+    assert!(Path::new(&mods[0].mod_path).starts_with(fs::canonicalize(&ours).unwrap()) && mods[0].enabled);
+    assert_eq!(fs::read_to_string(&mods[0].mod_path).unwrap(), "library/mods");
+    assert_eq!((mods[0].missing_files, mods[1].mod_path.as_str()), (Some(2), "D:/mods/y.fantome"));
+    assert!(
+        ours.join("library/thumbs/x").is_file()
+            && ours.join("cache/wads/x").is_file()
+            && ours.join("cache/refs/x").is_file()
+    );
+    assert!(
+        !ours.join("active_state.json").exists()
+            && !ours.join("backups").exists()
+            && !ours.join("cache/update").exists()
+    );
+    // Removed here, a mod stays there. Never copied twice.
+    fs::remove_file(&mods[0].mod_path).unwrap();
+    assert!(there.is_file() && !adopt_magnolia(&theirs, &ours).unwrap());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_plugin_goes_into_pengu_loader() {
+    let (_, dir) = test_app("plugin");
+    let core = dir.join("core.dll");
+    assert!(plugins_folder(&core).is_err());
+    fs::create_dir_all(dir.join("plugins")).unwrap();
+    assert_eq!(plugins_folder(&core).unwrap(), dir.join("plugins"));
+    fs::create_dir_all(dir.join("mine")).unwrap();
+    fs::write(dir.join("config"), "Language=x\nplugins_dir = mine\n").unwrap();
+    assert_eq!(plugins_folder(&core).unwrap(), dir.join("mine"));
+    assert!(plugins_folder(&dir.join("_internal").join("Pengu Loader").join("core.dll")).is_err());
+    write_plugin(&dir.join("mine"), "http://127.0.0.1:1", "tok").unwrap();
+    let bridge = fs::read_to_string(dir.join("mine/SkinLabs/bridge.json")).unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&bridge).unwrap()["token"], "tok");
+    assert!(dir.join("mine/SkinLabs/index.js").is_file());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn downloaded_mods_are_found() {
+    let (_, dir) = test_app("downloads");
+    let since = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+    for f in ["new.fantome", "NEW.MODPKG", "new.zip", "half.fantome.crdownload"] {
+        fs::write(dir.join(f), "12").unwrap();
+    }
+    let mut found: Vec<String> =
+        new_mod_files(&dir, since).iter().map(|f| f.0.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    found.sort();
+    assert_eq!(found, ["NEW.MODPKG", "new.fantome"]);
+    assert!(new_mod_files(&dir, since + std::time::Duration::from_secs(60)).is_empty());
+    assert_eq!(percent_encoded("Kai'Sa & \"é\""), "Kai%27Sa%20%26%20%22%C3%A9%22");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A new version takes the place of the app only when it is the published file.
+#[test]
+fn a_new_version_replaces_the_app() {
+    let (_, dir) = test_app("update");
+    let says = |tag: &str, digest: &str| serde_json::json!({ "tag_name": tag, "assets": [{ "name": "SkinLabs.exe", "browser_download_url": "https://x/y", "digest": digest }] });
+    let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; // of "abc"
+    assert!(newer(&says("v0.1.0", &format!("sha256:{sum}")), "0.1.0").is_none());
+    assert!(newer(&says("nightly", ""), "0.1.0").is_none());
+    let release = newer(&says("v0.2.0", &format!("sha256:{sum}")), "0.1.0").unwrap();
+    assert!(release.can_install && release.version == "0.2.0" && release.page().ends_with("/v0.2.0"));
+    // Without its checksum, it is only shown.
+    assert!(!newer(&says("0.10.0", ""), "0.9.0").unwrap().can_install);
+    let (exe, new) = (dir.join("app.exe"), dir.join("new.exe"));
+    fs::write(&exe, "old").unwrap();
+    fs::write(&new, "abc").unwrap();
+    check_sum(&new, sum).unwrap();
+    swap(&exe, &new).unwrap();
+    assert_eq!(
+        (fs::read_to_string(&exe).unwrap(), fs::read_to_string(dir.join("app.old")).unwrap()),
+        ("abc".into(), "old".into())
+    );
+    assert!(swap(&exe, &dir.join("missing.exe")).is_err() && fs::read_to_string(&exe).unwrap() == "abc");
+    fs::write(&new, "abd").unwrap();
+    assert!(check_sum(&new, sum).is_err() && !new.exists());
     let _ = fs::remove_dir_all(&dir);
 }

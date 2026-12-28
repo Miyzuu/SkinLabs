@@ -14,7 +14,7 @@ use tao::window::{Icon, ResizeDirection, Theme, WindowBuilder};
 use wry::{DragDropEvent, WebViewBuilder};
 
 /// Class of the app's window, by which a second start finds it.
-pub const WINDOW_CLASS: &str = "MagnoliaWindow";
+pub const WINDOW_CLASS: &str = "SkinLabsWindow";
 
 /// What the page asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,7 +87,7 @@ pub fn run(app: App) -> ! {
     let proxy = event_loop.create_proxy();
 
     let mut wb = WindowBuilder::new()
-        .with_title("Magnolia")
+        .with_title("SkinLabs")
         .with_inner_size(LogicalSize::new(1140.0, 780.0))
         .with_min_inner_size(LogicalSize::new(720.0, 520.0))
         .with_theme(Some(Theme::Light))

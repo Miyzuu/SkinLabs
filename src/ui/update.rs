@@ -1,29 +1,27 @@
-//! New versions of Magnolia: found in its releases on GitHub, installed by their setup.
-//!
-//! The setup is only run when the publisher of this Magnolia signed it, and once Magnolia is closed. A copy
-//! that no setup installed, or that is not signed, only tells where the new version is.
+//! New versions of SkinLabs: found in its releases on GitHub, put in the place of this one when it closes.
 
-use super::signature::signer;
+use super::client::VERSION;
 use super::state::SharedApp;
 use crate::log;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use serde_json::Value;
-use std::fs::{self, File, OpenOptions};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
 use std::io::{self, Read};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
-const REPO: &str = "Alban1911/Magnolia";
-const API: &str = "https://api.github.com/repos";
+const REPO: &str = "Miyzuu/SkinLabs";
+/// The file of a release that is the app.
+const ASSET: &str = "SkinLabs.exe";
 const LOOK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// Without the network.
 const TRY_AGAIN_AFTER: Duration = Duration::from_secs(15 * 60);
-const MAX_SETUP_BYTES: u64 = 200 << 20;
+const MAX_BYTES: u64 = 200 << 20;
 
 /// A newer version than this one.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -33,9 +31,9 @@ pub(super) struct Release {
     pub(super) can_install: bool,
     #[serde(skip)]
     tag: String,
-    /// The address of its setup.
+    /// The address of the app and its SHA-256.
     #[serde(skip)]
-    setup: Option<String>,
+    exe: Option<(String, String)>,
 }
 
 impl Release {
@@ -45,10 +43,9 @@ impl Release {
     }
 }
 
-/// A setup that may be run. Nobody can change its file as long as this is open.
+/// The new app, downloaded and checked.
 pub(super) struct Setup {
     path: PathBuf,
-    _file: File,
 }
 
 /// `1.2.3` or `v1.2.3` as numbers.
@@ -65,13 +62,13 @@ pub(super) fn newer(answer: &Value, current: &str) -> Option<Release> {
     if found <= version(current)? {
         return None;
     }
-    let version = found.map(|n| n.to_string()).join(".");
-    let name = format!("Magnolia_Setup_{version}.exe");
-    let setup = answer.get("assets").and_then(Value::as_array).into_iter().flatten().find_map(|asset| {
+    let exe = answer.get("assets").and_then(Value::as_array).into_iter().flatten().find_map(|asset| {
         let url = asset.get("browser_download_url")?.as_str()?;
-        (asset.get("name")?.as_str()? == name).then(|| url.to_string())
+        let sum = asset.get("digest")?.as_str()?.strip_prefix("sha256:")?;
+        (asset.get("name")?.as_str()? == ASSET).then(|| (url.to_string(), sum.to_ascii_lowercase()))
     });
-    Some(Release { version, can_install: false, tag: tag.to_string(), setup })
+    let version = found.map(|n| n.to_string()).join(".");
+    Some(Release { version, can_install: exe.is_some(), tag: tag.to_string(), exe })
 }
 
 fn agent() -> &'static ureq::Agent {
@@ -80,47 +77,48 @@ fn agent() -> &'static ureq::Agent {
         ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(15))
             .timeout_read(Duration::from_secs(30))
-            .user_agent(concat!("Magnolia/", env!("CARGO_PKG_VERSION")))
+            .user_agent(&format!("SkinLabs/{VERSION}"))
             .build()
     })
-}
-
-/// Who signed this Magnolia, if a setup installed it.
-fn publisher() -> Option<&'static str> {
-    static PUBLISHER: OnceLock<Option<String>> = OnceLock::new();
-    let find = || {
-        let exe = std::env::current_exe().ok()?;
-        exe.with_file_name("unins000.exe").is_file().then(|| signer(&exe, false))?
-    };
-    PUBLISHER.get_or_init(find).as_deref()
 }
 
 fn folder(app: &SharedApp) -> PathBuf {
     app.state_dir.join("cache").join("update")
 }
 
+/// Ask GitHub for the newest version, and remember it when it is newer.
+pub(super) fn check_now(app: &SharedApp) -> Result<()> {
+    let answer = match agent().get(&format!("https://api.github.com/repos/{REPO}/releases/latest")).call() {
+        Ok(answer) => answer.into_string()?,
+        Err(ureq::Error::Status(404, _)) => {
+            bail!("Nenhuma versão publicada ainda, ou o repositório {REPO} é privado.")
+        }
+        Err(e) => return Err(anyhow::Error::from(e).context("Não foi possível procurar uma versão nova do SkinLabs")),
+    };
+    if let Some(release) = newer(&serde_json::from_str(&answer)?, VERSION) {
+        let mut known = app.update.lock().unwrap();
+        if known.as_ref() != Some(&release) {
+            log::info(format!("SkinLabs {} is out", release.version));
+            *known = Some(release);
+        }
+    }
+    Ok(())
+}
+
 /// Look for a new version now and then, for as long as the app runs.
 pub(super) fn watch(app: &SharedApp) {
-    // The setup that brought this version. If it is not quite done, it goes at the next start.
+    // What brought this version. If it is not quite done, it goes at the next start.
     let _ = fs::remove_dir_all(folder(app));
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = fs::remove_file(old_name(&exe));
+    }
     let mut failed = false;
     loop {
-        let answer = agent().get(&format!("{API}/{REPO}/releases/latest")).call().map_err(anyhow::Error::from);
-        match answer.and_then(|a| Ok(serde_json::from_str::<Value>(&a.into_string()?)?)) {
-            Ok(answer) => {
-                failed = false;
-                if let Some(mut release) = newer(&answer, env!("CARGO_PKG_VERSION")) {
-                    release.can_install = release.setup.is_some() && publisher().is_some();
-                    let mut known = app.update.lock().unwrap();
-                    if known.as_ref() != Some(&release) {
-                        log::info(format!("Magnolia {} is out", release.version));
-                        *known = Some(release);
-                    }
-                }
-            }
+        match check_now(app) {
+            Ok(()) => failed = false,
             Err(e) => {
                 if !std::mem::replace(&mut failed, true) {
-                    log::warn(format!("can't look for a new version: {e:#}"));
+                    log::warn(format!("{e:#}"));
                 }
             }
         }
@@ -128,52 +126,60 @@ pub(super) fn watch(app: &SharedApp) {
     }
 }
 
-/// Download the setup of the new version. It runs once the app is closed ([`run_setup`]).
+/// Download the new version. It takes the place of this one once the app is closed ([`run_setup`]).
 pub(super) fn prepare(app: &SharedApp) -> Result<()> {
-    let release = app.update.lock().unwrap().clone().context("there is no new version")?;
-    let (Some(url), Some(publisher)) = (&release.setup, publisher()) else {
-        bail!("this copy of Magnolia can't update itself: download the new version from its page");
-    };
-    let setup = download(url, &folder(app), publisher).with_context(|| {
-        format!("Magnolia {} could not be installed. You can download it from its page instead", release.version)
-    })?;
-    log::info(format!("Magnolia {} is downloaded", release.version));
-    *app.setup.lock().unwrap() = Some(setup);
+    let release = app.update.lock().unwrap().clone().context("Não há versão nova.")?;
+    let (url, sum) = release.exe.as_ref().context("Esta versão só pode ser baixada pela página dela.")?;
+    let path = folder(app).join(ASSET);
+    fs::create_dir_all(folder(app))?;
+    let answer = agent().get(url).call()?;
+    io::copy(&mut answer.into_reader().take(MAX_BYTES), &mut File::create(&path)?)?;
+    check_sum(&path, sum)?;
+    log::info(format!("SkinLabs {} is downloaded", release.version));
+    *app.setup.lock().unwrap() = Some(Setup { path });
     Ok(())
 }
 
-/// The setup at `url`, saved in `folder`, when `publisher` signed it.
-pub(super) fn download(url: &str, folder: &Path, publisher: &str) -> Result<Setup> {
-    fs::create_dir_all(folder)?;
-    let path = folder.join("Magnolia_Setup.exe");
-    let answer = agent().get(url).call()?;
-    let expected: Option<u64> = answer.header("Content-Length").and_then(|n| n.parse().ok());
-    let written = io::copy(&mut answer.into_reader().take(MAX_SETUP_BYTES), &mut File::create(&path)?)?;
-    if expected.is_some_and(|n| n != written) {
-        bail!("the download stopped early");
+/// shortcut: GitHub vouches for the file (its SHA-256 comes with the release). Sign the releases, and check the
+/// signature, before other people install them.
+pub(super) fn check_sum(path: &Path, sum: &str) -> Result<()> {
+    let mut hash = Sha256::new();
+    io::copy(&mut File::open(path)?, &mut hash)?;
+    let found: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if found != sum {
+        let _ = fs::remove_file(path);
+        bail!("O arquivo baixado não confere com o publicado. Nada foi trocado.");
     }
-    open_signed(path, publisher)
+    Ok(())
 }
 
-/// The setup `path`, which stays as it is from here on, when `publisher` signed it.
-pub(super) fn open_signed(path: PathBuf, publisher: &str) -> Result<Setup> {
-    const FILE_SHARE_READ: u32 = 1;
-    let file = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&path)?;
-    match signer(&path, true) {
-        Some(name) if name == publisher => Ok(Setup { path, _file: file }),
-        Some(name) => bail!("the setup is signed by {name}, not by {publisher}"),
-        None => bail!("the signature of the setup is missing or not valid"),
-    }
+fn old_name(exe: &Path) -> PathBuf {
+    exe.with_extension("old")
 }
 
-/// Run the setup that waits for the app to close, if there is one. It waits for the end of this process, and
-/// starts the new version when it is done (`installer.iss`).
+/// Put `new` in the place of the running `exe`, which Windows lets rename but not write.
+pub(super) fn swap(exe: &Path, new: &Path) -> Result<()> {
+    let old = old_name(exe);
+    let _ = fs::remove_file(&old);
+    fs::rename(exe, &old).context("this app can't be renamed")?;
+    if let Err(e) = fs::copy(new, exe) {
+        let _ = fs::remove_file(exe);
+        fs::rename(&old, exe).context("the app could not be put back")?;
+        return Err(anyhow::Error::from(e).context("the new version can't be written"));
+    }
+    Ok(())
+}
+
+/// Start the new version, if there is one: it waits for the end of this process (`main.rs`).
 pub(super) fn run_setup(app: &SharedApp) {
     let Some(setup) = app.setup.lock().unwrap().take() else { return };
-    // Not every program understands a path that starts with `\\?\`.
-    let path = setup.path.to_string_lossy();
-    match Command::new(path.trim_start_matches(r"\\?\")).args(["/SILENT", "/NORESTART", "/UPDATE=1"]).spawn() {
-        Ok(_) => log::info("installing the new version"),
-        Err(e) => log::error(format!("the setup of the new version does not start: {e}")),
+    let started = std::env::current_exe().map_err(anyhow::Error::from).and_then(|exe| {
+        swap(&exe, &setup.path)?;
+        Command::new(&exe).args(["--after", &std::process::id().to_string()]).spawn()?;
+        Ok(())
+    });
+    match started {
+        Ok(()) => log::info("starting the new version"),
+        Err(e) => log::error(format!("the new version could not be installed: {e:#}")),
     }
 }

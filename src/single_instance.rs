@@ -29,7 +29,7 @@ pub fn claim_single_instance() -> bool {
             return true;
         }
         match FindWindowW(class.as_ptr(), std::ptr::null()) {
-            0 => message_box("Magnolia is already running."),
+            0 => message_box("O SkinLabs ou o Magnolia já está aberto. Feche-o primeiro."),
             window => {
                 // Closed, but still waiting for the end of a match: it is open again.
                 if !is_shown(window) {

@@ -934,3 +934,9 @@ summary { cursor: pointer; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 0.9s linear infinite; }
+
+/* SkinLabs: its own colours, and what its cards have besides. */
+:root { --background: #f6f8fb; --foreground: #14202e; --card-foreground: #14202e; --primary: #0b6e80; --secondary: #e8eef4; --secondary-foreground: #14202e; --muted: #eaf0f5; --muted-foreground: #4f6375; --accent: #dde7ef; --accent-foreground: #14202e; --border: #d3dee8; --input: #bccbd8; --ring: #0b6e80; }
+.dark { --background: #0a121b; --foreground: #eef4f9; --card: #111d29; --card-foreground: #eef4f9; --primary: #3cc7d6; --primary-foreground: #04161a; --secondary: #1a2a39; --secondary-foreground: #eef4f9; --muted: #162432; --muted-foreground: #a9bccc; --accent: #1f3244; --accent-foreground: #eef4f9; --border: rgba(150, 190, 220, 0.16); --input: rgba(150, 190, 220, 0.28); --ring: #3cc7d6; }
+.card-preview .card-champion { position: absolute; left: 0.55rem; bottom: 0.55rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 2px solid var(--card); object-fit: cover; }
+.card-use { flex-shrink: 0; min-width: 3.9rem; justify-content: center; }

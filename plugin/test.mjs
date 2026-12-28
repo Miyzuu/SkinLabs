@@ -1,0 +1,58 @@
+// node --test plugin/test.mjs
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { filterCarousel, me, officialFor, owned, status, tooLate } from './index.js';
+
+test('locks near the end of the final phase, sooner than the match', () => {
+  const at = (left, total, more) => tooLate({ phase: 'FINALIZATION', adjustedTimeLeftInPhase: left, totalTimeInPhase: total, internalNowInEpochMs: 1000, ...more }, 1000);
+  assert.equal(at(10_001, 30_000), false);
+  assert.equal(at(9_999, 30_000), true);
+  assert.equal(at(4_100, 10_000), false); // practice tool
+  assert.equal(at(3_900, 10_000), true);
+  assert.equal(at(0, 30_000, { isInfinite: true }), false);
+  assert.equal(tooLate({ phase: 'FINALIZATION', adjustedTimeLeftInPhase: 30_000, totalTimeInPhase: 30_000, internalNowInEpochMs: 0 }, 21_000), true);
+  assert.equal(tooLate({ phase: 'BAN_PICK', adjustedTimeLeftInPhase: 1, internalNowInEpochMs: 0 }, 9), false);
+  assert.equal(tooLate({ phase: 'GAME_STARTING' }), true);
+});
+
+test('finds the official skin a mod shows on', () => {
+  const has = owned([{ id: 233000, isBase: true }, { id: 233001 }, { id: 233020, unlocked: true, childSkins: [{ id: 233025, unlocked: true }, { id: 233026 }] }]);
+  assert.deepEqual([...has], [233000, 233020, 233025]);
+  assert.equal(officialFor([0], 233, 233025, has), 233000);
+  assert.equal(officialFor([0, 25], 233, 233025, has), 233025); // what is selected stays
+  assert.equal(officialFor([26, 25, 1], 233, 233000, has), 233025);
+  assert.equal(officialFor([1, 26], 233, 233000, has), 0);
+  assert.equal(officialFor([0], 233, 62000, has), 233000); // still that of the champion before
+  assert.equal(officialFor(null, 233, 233000, has), null);
+});
+
+test('the carousel of the champion select only gets the skins the player has', () => {
+  const seen = [];
+  class Binding { observe(what, context, callback) { callback.call(context, [{ id: 1, isBase: true }, { id: 2 }, { id: 3, unlocked: true }]); } }
+  const libs = { getDataBinding: () => Object.assign(() => new Binding(), { bindTo: 1 }) };
+  filterCarousel(libs);
+  const watch = (plugin, path, what) => {
+    libs.getDataBinding(plugin)(path).observe(what, 'me', function (skins) { seen.push([this.toString(), skins.map((s) => s.id).join()]); });
+  };
+  watch('rcp-fe-lol-champ-select', '/lol-champ-select', '/v1/skin-carousel-skins');
+  watch('rcp-fe-lol-champ-select', '/lol-champ-select', '/v1/session');
+  watch('rcp-fe-lol-store', '/lol-champ-select', '/v1/skin-carousel-skins');
+  assert.deepEqual(seen, [['me', '1,3'], ['me', '1,2,3'], ['me', '1,2,3']]);
+  assert.equal(libs.getDataBinding('rcp-fe-lol-champ-select').bindTo, 1);
+});
+
+test('only says it is ready when it is', () => {
+  const said = (offer, more) => status({ offer, message: '', working: false, late: false, shows: true, ...more })[0];
+  const mod = { id: 'a', enabled: true, applied: true };
+  assert.equal(said({ mods: [mod] }), 'Pronta.');
+  assert.equal(said({ mods: [mod], busy: true }), 'Aplicando…');
+  assert.notEqual(said({ mods: [mod], notice: 'taken out' }), 'Pronta.');
+  assert.notEqual(said({ mods: [{ ...mod, applied: false }] }), 'Pronta.');
+  assert.notEqual(said({ mods: [mod] }, { shows: false }), 'Pronta.');
+  assert.match(said({ mods: [] }), /Nenhuma skin/);
+});
+
+test('finds the player', () => {
+  assert.equal(me({ localPlayerCellId: 2, myTeam: [{ cellId: 1 }, { cellId: 2, championId: 7 }] }).championId, 7);
+  assert.equal(me(null), undefined);
+});

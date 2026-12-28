@@ -9,14 +9,29 @@ use magnolia::log;
 use std::path::PathBuf;
 
 fn main() {
+    // Started by the version it replaces: that one is still closing.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--after") {
+        args.next().and_then(|id| id.parse().ok()).into_iter().for_each(win32::wait_for);
+    }
     if !single_instance::claim_single_instance() {
         return;
     }
     let state_dir = magnolia::state_dir();
+    let adopted = magnolia::user_state_dir().map(|theirs| magnolia::ui::adopt_magnolia(&theirs, &state_dir));
     log::open(&state_dir);
+    match adopted {
+        Some(Ok(true)) => log::info("the library of Magnolia was copied"),
+        Some(Err(e)) => log::error(format!("the library of Magnolia could not be copied: {e:#}")),
+        _ => {}
+    }
     log_crashes(log::path(&state_dir));
     let webview = wry::webview_version().unwrap_or_else(|e| format!("not found ({e})"));
-    log::info(format!("Magnolia {} started, WebView2 {webview}", env!("CARGO_PKG_VERSION")));
+    log::info(format!(
+        "SkinLabs {} started, engine Magnolia {}, WebView2 {webview}",
+        magnolia::ui::VERSION,
+        env!("CARGO_PKG_VERSION")
+    ));
     let app = magnolia::ui::start(&state_dir).expect("failed to start the local server");
     window::run(app)
 }
@@ -29,7 +44,7 @@ fn log_crashes(log_path: PathBuf) {
         default(crash);
         if std::thread::current().name() == Some("main") {
             let path = log_path.to_string_lossy();
-            win32::message_box(&format!("Magnolia has to close.\n\n{crash}\n\nThe log is in {path}"));
+            win32::message_box(&format!("O SkinLabs precisa fechar.\n\n{crash}\n\nO registro está em {path}"));
         }
     }));
 }

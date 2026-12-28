@@ -56,6 +56,8 @@ pub(super) fn page_state(app: &SharedApp) -> Value {
                 "file_size": m.file_size,
                 "has_thumb": m.thumb_file.is_some() || m.champion.is_some(),
                 "enabled": m.enabled,
+                "available": m.available,
+                "is_skin": super::client::is_champion_skin(m),
                 "applied": is_applied(m),
                 "skipped": if is_applied(m) {
                     skipped.get(&norm_path(&m.mod_path)).cloned().unwrap_or_default()
@@ -127,6 +129,7 @@ pub(super) fn page_state(app: &SharedApp) -> Value {
         // A damaged record of the applied mods: shown instead of reading "nothing applied".
         "state_error": state_problem(&app.state_dir),
         "job": job,
+        "client": super::client::view(app),
         "update": *app.update.lock().unwrap(),
         "catalog": {
             "note": note.text,

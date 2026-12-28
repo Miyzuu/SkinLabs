@@ -29,12 +29,20 @@ pub(super) struct UiSettings {
 
 /// How the page looks. Kept here because the page can't: its address, which its own storage belongs to,
 /// changes at every start.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Look {
     pub(super) dark: bool,
     /// Champion Skin shows all its mods, with a filter for each champion, and not the champions first.
     pub(super) skin_list: bool,
+    /// SkinLabs: the carousel of the champion select leaves out the official skins the user does not have.
+    pub(super) hide_locked: bool,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look { dark: true, skin_list: false, hide_locked: true }
+    }
 }
 
 /// A setting that is on when the user never chose.
@@ -133,6 +141,7 @@ pub(super) fn change_look(app: &SharedApp, body: &serde_json::Value) {
     let chosen = |key: &str| body.get(key).and_then(|x| x.as_bool());
     s.look.dark = chosen("dark").unwrap_or(s.look.dark);
     s.look.skin_list = chosen("skin_list").unwrap_or(s.look.skin_list);
+    s.look.hide_locked = chosen("hide_locked").unwrap_or(s.look.hide_locked);
     let _ = app.save_settings(&s);
 }
 

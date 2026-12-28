@@ -8,10 +8,11 @@ use crate::game::index::GameIndex;
 use crate::packing::pack::is_mode_map_wad;
 
 /// The categories of the library, in the order they are shown: `(key stored in the library, label)`.
-pub const CATEGORIES: [(&str, &str); 10] = [
+pub const CATEGORIES: [(&str, &str); 11] = [
     ("skin", "Champion Skin"),
     ("map", "Map Skin"),
     ("ui", "UI"),
+    ("hud", "HUD"),
     ("vfx", "VFX"),
     ("loading_screen", "Loading Screen"),
     ("sfx", "SFX"),
@@ -21,9 +22,8 @@ pub const CATEGORIES: [(&str, &str); 10] = [
     ("misc", "Miscellaneous"),
 ];
 
-/// The key in [`CATEGORIES`] for a stored `key`, which an older version may have written (`hud`, `other`).
+/// The key in [`CATEGORIES`] for a stored `key`, which an older version may have written (`other`).
 pub fn known_category(key: &str) -> &'static str {
-    let key = if key == "hud" { "ui" } else { key };
     CATEGORIES.iter().find(|(k, _)| *k == key).map_or("misc", |(k, _)| k)
 }
 

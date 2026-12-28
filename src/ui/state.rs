@@ -63,6 +63,8 @@ pub(super) struct SharedApp {
     /// Random per launch: the served page carries it and sends it with every API request, so other
     /// web pages (which cannot read the page) cannot drive the local server.
     pub(super) token: String,
+    /// SkinLabs: the champion select and what goes with it.
+    pub(super) client: super::client::ClientState,
 }
 
 impl SharedApp {

@@ -26,10 +26,16 @@ use std::path::PathBuf;
 /// portable copy), else [`user_state_dir`].
 pub fn state_dir() -> PathBuf {
     let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(".state")));
-    beside.filter(|dir| dir.is_dir()).or_else(user_state_dir).unwrap_or_else(|| PathBuf::from(".state"))
+    beside.filter(|dir| dir.is_dir()).or_else(skinlabs_dir).unwrap_or_else(|| PathBuf::from(".state"))
 }
 
-/// `%LOCALAPPDATA%\Magnolia`.
+/// `%LOCALAPPDATA%\SkinLabs`.
+fn skinlabs_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("SkinLabs"))
+}
+
+/// `%LOCALAPPDATA%\Magnolia`: where Magnolia keeps its library, and the copies of it find each other. SkinLabs is
+/// one of them, so that the two never have mods in the game at the same time.
 pub fn user_state_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("Magnolia"))
 }

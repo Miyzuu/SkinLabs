@@ -12,6 +12,7 @@
 //! - [`messages`] and [`notes`] put technical errors and warnings into plain words.
 
 mod checks;
+mod client;
 mod close;
 mod containers;
 mod dialogs;
@@ -25,7 +26,6 @@ mod preview;
 mod repair;
 mod routes;
 mod settings;
-mod signature;
 mod startup;
 mod state;
 mod sync;
@@ -35,6 +35,8 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub use client::adopt_magnolia;
+pub use client::VERSION;
 pub use close::Stopped;
 
 use anyhow::{Context, Result};
@@ -92,6 +94,7 @@ pub fn start(state_dir: &Path) -> Result<App> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).context("failed to open a local port")?;
     let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
     let shared = app.clone();
+    client::start(&app, &url);
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let app = app.clone();
