@@ -12,6 +12,7 @@ const LAST_CALL_PART = 0.4; // …or in this last part of a short final phase
 let bridge = null; // { url, token } of the running SkinLabs
 let screen = null; // the API of the champion select
 let session = null;
+let starting = null;
 let selectedSkin = 0;
 let championId = 0;
 let names = null; // champion id -> name of its archive (`monkeyking`)
@@ -110,19 +111,25 @@ const showsOnSelected = (mod) => !mod.skins?.length || !selectedSkin
 const alias = () => names?.get(championId) || '';
 
 function onSession(next) {
+  const fresh = next && (!session || (next.gameId && session.gameId && next.gameId !== session.gameId));
   session = next;
   const id = me(next)?.championId || 0;
   if (!next) {
+    starting = null;
     clearInterval(ticking);
     ticking = null;
   } else if (!ticking) {
     ticking = setInterval(render, 250);
   }
-  if (id !== championId) {
+  if (fresh || id !== championId) {
     championId = id;
     offer = null;
     wanted = undefined;
     message = '';
+    // Restore the saved choices once, including global mods before a champion is picked.
+    if (fresh) {
+      starting = tooLate(next.timer) ? null : ask('POST', 'begin').catch((e) => console.warn('[SkinLabs]', e.message));
+    }
     if (id > 0) load();
   }
   render();
@@ -130,15 +137,20 @@ function onSession(next) {
 
 async function load() {
   const forChampion = championId;
+  const pending = starting;
   try {
     if (!names) {
       const all = await lcu('GET', '/lol-game-data/assets/v1/champion-summary.json');
       names = new Map(all.filter((c) => c.id > 0).map((c) => [c.id, String(c.alias).toLowerCase()]));
     }
-    if (!alias()) return;
-    accept(await ask('GET', `mods/${encodeURIComponent(alias())}`), forChampion);
+    await pending;
+    if (starting !== pending || championId !== forChampion || !alias()) return;
+    const answer = await ask('GET', `mods/${encodeURIComponent(alias())}`);
+    if (starting === pending && accept(answer, forChampion)) {
+      await follow(forChampion, () => starting !== pending || working);
+    }
   } catch (e) {
-    if (forChampion === championId) message = e.message;
+    if (starting === pending && forChampion === championId) message = e.message;
   }
   render();
 }
@@ -163,7 +175,9 @@ function accept(answer, forChampion) {
 async function follow(forChampion, changed = () => false) {
   while (offer?.busy && !changed() && forChampion === championId && session) {
     await new Promise((done) => setTimeout(done, 600));
-    if (!accept(await ask('GET', `mods/${encodeURIComponent(alias())}`), forChampion)) return;
+    if (changed() || forChampion !== championId || !session) return;
+    const answer = await ask('GET', `mods/${encodeURIComponent(alias())}`);
+    if (changed() || !accept(answer, forChampion)) return;
     render();
   }
 }

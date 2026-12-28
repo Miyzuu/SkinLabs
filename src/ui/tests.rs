@@ -959,6 +959,39 @@ fn a_refused_stop_leaves_the_patcher_on() {
 }
 
 #[test]
+fn a_new_champion_select_reapplies_saved_mods_without_a_skin_change() {
+    let s = Applied::new("for_app_reapply");
+    let (app, dir) = app_with("reapply", &s);
+    {
+        let mut mods = app.mods.lock().unwrap();
+        (mods[0].category, mods[0].champion) = ("skin".into(), Some("briar".into()));
+        mods.push(library_mod("m", &s.mod_path("m"), true));
+        mods.push(library_mod("b", &s.mod_path("b"), false));
+    }
+    let begin = || {
+        let req = Request { method: "POST".into(), path: "/client/begin".into(), body: vec![] };
+        super::client::answer(&app, &req);
+    };
+    after_match(&app);
+    s.assert_stock();
+    for _ in 0..2 {
+        begin();
+        begin();
+        let job = finished(&app);
+        assert!(job.problems.is_empty() && s.shown() && s.shows("m") && !s.shows("b"), "{job:?}");
+        begin();
+        assert!(!app.job.lock().unwrap().running);
+        after_match(&app);
+        s.assert_stock();
+    }
+    fs::write(app.state_dir.join("stopped.txt"), "").unwrap();
+    begin();
+    assert!(!*app.patcher_active.lock().unwrap() && stopped(&app));
+    s.assert_stock();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn after_match_restores_files_and_keeps_the_next_skin_choice_available() {
     let s = Applied::new("for_app_after_match");
     let (app, dir) = app_with("after_match", &s);

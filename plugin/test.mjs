@@ -3,6 +3,49 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { coloursOf, customId, filterCarousel, me, officialFor, owned, status, strongest, tooLate, withCustoms } from './index.js';
 
+test('each champion select starts saved mods once without touching the carousel', async (t) => {
+  const { init } = await import('./index.js?session-test');
+  const original = globalThis.fetch;
+  const posts = [];
+  let notify;
+  globalThis.window = {};
+  globalThis.XMLHttpRequest = class {};
+  globalThis.fetch = async (url, options) => {
+    if (options?.method === 'POST') posts.push(url);
+    const data = url.includes('bridge.json') ? { url: 'http://localhost' }
+      : url.endsWith('champion-summary.json') ? [{ id: 233, alias: 'Briar' }]
+      : url.endsWith('/mods/briar') ? { mods: [], hide_locked: true } : null;
+    return { ok: true, json: async () => data };
+  };
+  const end = () => notify({ eventType: 'Delete' });
+  t.after(() => {
+    end();
+    globalThis.fetch = original;
+    delete globalThis.window;
+    delete globalThis.XMLHttpRequest;
+  });
+  init({ rcp: { postInit() {} }, socket: { observe(path, fn) { if (path.endsWith('/session')) notify = fn; } } });
+  const update = (championId, phase = 'PLANNING') => notify({ eventType: 'Update', data: {
+    localPlayerCellId: 1, myTeam: [{ cellId: 1, championId }], timer: { phase },
+  } });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  await flush();
+  update(0);
+  await flush();
+  assert.equal(posts.length, 1);
+  update(233);
+  update(233);
+  await flush();
+  end();
+  update(233);
+  await flush();
+  assert.equal(posts.length, 2);
+  end();
+  update(233, 'GAME_STARTING');
+  await flush();
+  assert.deepEqual(posts, ['http://localhost/client/begin', 'http://localhost/client/begin']);
+});
+
 test('locks near the end of the final phase, sooner than the match', () => {
   const at = (left, total, more) => tooLate({ phase: 'FINALIZATION', adjustedTimeLeftInPhase: left, totalTimeInPhase: total, internalNowInEpochMs: 1000, ...more }, 1000);
   assert.equal(at(10_001, 30_000), false);

@@ -33,7 +33,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Version of SkinLabs. The one of the package stays that of the engine: it is part of its caches.
-pub const VERSION: &str = "0.3.4";
+pub const VERSION: &str = "0.3.5";
 
 /// Paths the page of the League client may ask for.
 pub(super) const PREFIX: &str = "/client/";
@@ -234,6 +234,7 @@ pub(super) fn answer(app: &Arc<SharedApp>, request: &Request) -> Response {
                 return picture.map_or_else(Response::not_found, |(kind, bytes)| Response::ok(kind, bytes));
             }
         },
+        ("POST", "begin") => begin_selection(app).map(|()| json!({})),
         ("POST", "select") => body().and_then(|b| {
             let champion = text(&b, "champion").to_ascii_lowercase();
             choose(app, &champion, b.get("id").and_then(Value::as_str))?;
@@ -249,6 +250,19 @@ pub(super) fn answer(app: &Arc<SharedApp>, request: &Request) -> Response {
             Response::error(status, why)
         }
     }
+}
+
+/// A new champion select can start without a click, even with only global mods enabled.
+fn begin_selection(app: &Arc<SharedApp>) -> Result<(), Refused> {
+    refuse_when_stopped(app)?;
+    let active = *app.patcher_active.lock().unwrap();
+    if active || !app.mods.lock().unwrap().iter().any(|m| m.enabled) {
+        return Ok(());
+    }
+    if last_match_was_corrupt(app) {
+        return Err(not_now("A última partida indicou arquivos corrompidos. Confira o SkinLabs."));
+    }
+    spawn_apply_job(app.clone()).map_err(not_now)
 }
 
 /// The skins on offer for `champion`, and how far the last choice is.
