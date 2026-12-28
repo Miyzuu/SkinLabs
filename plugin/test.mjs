@@ -1,7 +1,7 @@
 // node --test plugin/test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { filterCarousel, me, officialFor, owned, status, tooLate } from './index.js';
+import { customId, filterCarousel, me, officialFor, owned, status, tooLate, withCustoms } from './index.js';
 
 test('locks near the end of the final phase, sooner than the match', () => {
   const at = (left, total, more) => tooLate({ phase: 'FINALIZATION', adjustedTimeLeftInPhase: left, totalTimeInPhase: total, internalNowInEpochMs: 1000, ...more }, 1000);
@@ -26,19 +26,20 @@ test('finds the official skin a mod shows on', () => {
   assert.equal(officialFor(null, 233, 233000, has), null);
 });
 
-test('the carousel of the champion select only gets the skins the player has', () => {
+test('the carousel of the champion select only gets the skins the player has', async () => {
   const seen = [];
   class Binding { observe(what, context, callback) { callback.call(context, [{ id: 1, isBase: true }, { id: 2 }, { id: 3, unlocked: true }]); } }
-  const libs = { getDataBinding: () => Object.assign(() => new Binding(), { bindTo: 1 }) };
+  // As in the client: a promise of a function that has `bindTo`.
+  const libs = { getDataBinding: () => Promise.resolve(Object.assign(() => new Binding(), { bindTo: 1 })) };
   filterCarousel(libs);
-  const watch = (plugin, path, what) => {
-    libs.getDataBinding(plugin)(path).observe(what, 'me', function (skins) { seen.push([this.toString(), skins.map((s) => s.id).join()]); });
+  const watch = async (plugin, path, what) => {
+    (await libs.getDataBinding(plugin))(path).observe(what, 'me', function (skins) { seen.push([this.toString(), skins.map((s) => s.id).join()]); });
   };
-  watch('rcp-fe-lol-champ-select', '/lol-champ-select', '/v1/skin-carousel-skins');
-  watch('rcp-fe-lol-champ-select', '/lol-champ-select', '/v1/session');
-  watch('rcp-fe-lol-store', '/lol-champ-select', '/v1/skin-carousel-skins');
+  await watch('rcp-fe-lol-champ-select', '/lol-champ-select', '/v1/skin-carousel-skins');
+  await watch('rcp-fe-lol-champ-select', '/lol-champ-select', '/v1/other');
+  await watch('rcp-fe-lol-store', '/lol-champ-select', '/v1/skin-carousel-skins');
   assert.deepEqual(seen, [['me', '1,3'], ['me', '1,2,3'], ['me', '1,2,3']]);
-  assert.equal(libs.getDataBinding('rcp-fe-lol-champ-select').bindTo, 1);
+  assert.equal((await libs.getDataBinding('rcp-fe-lol-champ-select')).bindTo, 1);
 });
 
 test('only says it is ready when it is', () => {
@@ -55,4 +56,29 @@ test('only says it is ready when it is', () => {
 test('finds the player', () => {
   assert.equal(me({ localPlayerCellId: 2, myTeam: [{ cellId: 1 }, { cellId: 2, championId: 7 }] }).championId, 7);
   assert.equal(me(null), undefined);
+});
+
+test('custom skins are skins of the champion, recolours are chromas', () => {
+  const skins = [
+    { id: 233000, isBase: true, unlocked: true, name: 'Briar', tilePath: 'base', splashPath: 'splash', childSkins: [] },
+    { id: 233010, unlocked: true, name: 'Primordiana', tilePath: 't', chromaPreviewPath: 'p', childSkins: [{ id: 233011, unlocked: true }] },
+  ];
+  const mods = [
+    { id: 'pump', name: 'Pumpkin', skins: [0], has_thumb: true },
+    { id: 'pump-purple', name: 'Pumpkin Purple', skins: [0], chroma: true, parent: 'pump', has_thumb: true },
+    { id: 'red', name: 'Red', skins: [0], chroma: true, parent: null },
+    { id: 'ten', name: 'Ten', skins: [10], chroma: true, parent: null },
+    { id: 'none', name: 'None', skins: [55] },
+  ];
+  const before = JSON.stringify(skins);
+  const out = withCustoms(skins, 233, mods, (m) => (m.has_thumb ? `pic-${m.id}` : ''));
+  assert.equal(JSON.stringify(skins), before);
+  assert.deepEqual(out.map((s) => s.name), ['Briar', 'Primordiana', 'Pumpkin']); // nothing without its official skin
+  const [base, ten, pump] = out;
+  assert.deepEqual([pump.id, pump.tilePath, pump.splashPath, pump.unlocked, pump.isBase], [233900, 'pic-pump', 'splash', true, false]);
+  assert.deepEqual(pump.childSkins.map((c) => [c.name, c.parentSkinId]), [['Pumpkin Purple', 233900]]);
+  assert.ok(pump.chromaPreviewPath && base.chromaPreviewPath); // both get a wheel
+  assert.deepEqual(base.childSkins.map((c) => [c.name, c.parentSkinId, c.id]), [['Red', 233000, customId(233, mods, mods[2])]]);
+  assert.deepEqual(ten.childSkins.map((c) => c.name ?? c.id), [233011, 'Ten']);
+  assert.equal(withCustoms(skins, 62, mods, () => ''), skins); // the skins of the champion before
 });

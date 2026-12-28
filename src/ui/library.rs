@@ -47,6 +47,9 @@ pub(super) struct LibraryMod {
     /// SkinLabs: the official skins it shows on; `None`: not looked at yet.
     #[serde(default)]
     pub(super) skins: Option<super::client::Skins>,
+    /// SkinLabs: whether it is a skin or only a chroma was looked at.
+    #[serde(default)]
+    pub(super) kind_known: bool,
 }
 
 fn offered() -> bool {
@@ -128,7 +131,9 @@ pub(super) fn add_mod(app: &SharedApp, path: &Path, copy: bool, enabled: bool) -
     let index = GameIndex::build(Path::new(&game_dir)).ok();
     let parts = parts_to_show(&loaded, index.as_ref());
     let champion = parts.champions().first().map(|c| c.to_string());
-    let category = category(&loaded, &parts, index.as_ref()).to_string();
+    let category =
+        super::client::skin_or_chroma(category(&loaded, &parts, index.as_ref()), &loaded.meta.name, &loaded.entries)
+            .to_string();
 
     let mut mods = app.mods.lock().unwrap();
     let base = sanitize_id(&loaded.meta.name);
@@ -171,6 +176,7 @@ pub(super) fn add_mod(app: &SharedApp, path: &Path, copy: bool, enabled: bool) -
         missing_files: None,
         available: offered(),
         skins: Some(super::client::skins_of(&parts.skin_bins)),
+        kind_known: true,
     };
     mods.push(item.clone());
     app.save_library(&mods)?;

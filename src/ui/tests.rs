@@ -360,7 +360,7 @@ fn state_lists_modes_and_hides_mode_warnings_without_applied_mods() {
     );
     assert!(mods[1]["warnings"].as_array().unwrap().is_empty(), "not applied: nothing shown");
     // The mod's settings are the user's choice, kept in the library file.
-    assert_eq!(st["categories"].as_array().unwrap().len(), 11);
+    assert_eq!(st["categories"].as_array().unwrap().len(), 12);
     let edit = |v: serde_json::Value| edit_mod(&app, &v);
     edit(serde_json::json!({"id": "a", "name": " My mod ", "category": "loading_screen"})).unwrap();
     // All or none: a bad value changes nothing.
@@ -563,6 +563,7 @@ fn library_mod(id: &str, path: &Path, enabled: bool) -> LibraryMod {
         missing_files: None,
         available: true,
         skins: None,
+        kind_known: true,
     }
 }
 
@@ -1348,5 +1349,33 @@ fn a_new_version_replaces_the_app() {
     assert!(swap(&exe, &dir.join("missing.exe")).is_err() && fs::read_to_string(&exe).unwrap() == "abc");
     fs::write(&new, "abd").unwrap();
     assert!(check_sum(&new, sum).is_err() && !new.exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A skin without a model of its own, or named so, is offered as a chroma: of the custom skin its name begins
+/// with, or of the official one.
+#[test]
+fn recolours_are_chromas() {
+    use crate::formats::mod_reader::ModEntry;
+    let guess = |name: &str, data: &[u8]| {
+        let files = [ModEntry { wad: "briar.wad.client".into(), path_hash: 1, path_hint: None, data: data.into() }];
+        (skin_or_chroma("skin", name, &files).to_string(), skin_or_chroma("vfx", name, &files).to_string())
+    };
+    let model = [0x33, 0x22, 0x11, 0, 4, 0];
+    assert_eq!(guess("Pumpkin", &model), ("skin".into(), "vfx".into()));
+    assert_eq!(guess("Pumpkin Purple Chroma", &model).0, "chroma");
+    assert_eq!(guess("Red", b"TEX\0").0, "chroma");
+    let (app, dir) = test_app("chroma");
+    {
+        let mut mods = app.mods.lock().unwrap();
+        for (id, category) in [("Pumpkin", "skin"), ("Pumpkin Purple", "chroma"), ("Red", "chroma")] {
+            let mut m = library_mod(id, Path::new("x"), false);
+            (m.category, m.champion) = (category.into(), Some("briar".into()));
+            mods.push(m);
+        }
+    }
+    let shown = skins_for(&app, "Briar")["mods"].clone();
+    let of = |i: usize| (shown[i]["chroma"].as_bool().unwrap(), shown[i]["parent"].as_str().map(str::to_string));
+    assert_eq!([of(0), of(1), of(2)], [(false, None), (true, Some("Pumpkin".into())), (true, None)]);
     let _ = fs::remove_dir_all(&dir);
 }

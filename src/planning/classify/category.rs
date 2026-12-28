@@ -8,8 +8,9 @@ use crate::game::index::GameIndex;
 use crate::packing::pack::is_mode_map_wad;
 
 /// The categories of the library, in the order they are shown: `(key stored in the library, label)`.
-pub const CATEGORIES: [(&str, &str); 11] = [
+pub const CATEGORIES: [(&str, &str); 12] = [
     ("skin", "Champion Skin"),
+    ("chroma", "Chroma"),
     ("map", "Map Skin"),
     ("ui", "UI"),
     ("hud", "HUD"),

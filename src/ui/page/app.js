@@ -86,7 +86,7 @@ const CHAMPION_NAMES = {
 const championName = (c) => (c ? CHAMPION_NAMES[c.toLowerCase()] || c[0].toUpperCase() + c.slice(1) : 'Outros');
 const categories = () => state?.categories || [];
 const TAGS = {
-  skin: 'Skin', map: 'Mapa', ui: 'UI', hud: 'HUD', vfx: 'VFX', loading_screen: 'Tela de carregamento', sfx: 'SFX',
+  skin: 'Skin', chroma: 'Croma', map: 'Mapa', ui: 'UI', hud: 'HUD', vfx: 'VFX', loading_screen: 'Tela de carregamento', sfx: 'SFX',
   voiceover: 'Voz', announcer: 'Locutor', font: 'Fonte', misc: 'Miscelânea',
 };
 const catLabel = (cat) => TAGS[cat] || categories().find(c => c.key === cat)?.label || '';
@@ -309,7 +309,7 @@ function render() {
       ? m.refused || (m.outdated && !m.outdated.repaired) || m.warnings?.length
       : isOn(m) === (statusFilter === 'enabled')))
     && [m.name, m.author, m.champion].some(value => (value || '').toLowerCase().includes(search)));
-  const champions = activeFilter === 'skin' ? byChampion(inCategory) : new Map();
+  const champions = ["skin", "chroma"].includes(activeFilter) ? byChampion(inCategory) : new Map();
   if (!champions.has(activeChampion)) activeChampion = null;
   renderChampionBar(champions);
   document.getElementById('viewButtons').hidden = isGrouped(champions) && !asList() && activeChampion === null;

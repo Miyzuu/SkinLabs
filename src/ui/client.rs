@@ -17,7 +17,7 @@ use super::routes::{import, invalid, not_now, text, unless_league_runs, Refused}
 use super::state::SharedApp;
 use crate::apply::state::{is_league_running, read_mods_in_game};
 use crate::files::{norm_path, write_atomic};
-use crate::formats::mod_reader::load_mod;
+use crate::formats::mod_reader::{load_mod, ModEntry};
 use crate::game::index::GameIndex;
 use crate::log;
 use crate::planning::asset::DetectedSkinBin;
@@ -87,7 +87,7 @@ pub(super) fn skins_of(bins: &[DetectedSkinBin]) -> Skins {
 
 /// Whether the mod is a skin the champion select can offer. The others are simply on or off.
 pub(super) fn is_champion_skin(m: &LibraryMod) -> bool {
-    m.category == "skin" && m.champion.is_some()
+    matches!(m.category.as_str(), "skin" | "chroma") && m.champion.is_some()
 }
 
 /// Whether `m` is a skin for `champion`.
@@ -96,11 +96,31 @@ fn is_for(m: &LibraryMod, champion: &str) -> bool {
     is_champion_skin(m) && (named || m.skins.as_ref().is_some_and(|s| s.contains_key(champion)))
 }
 
+/// `category`, with the skins that only change colours told apart: named a chroma, or without a model of their own.
+/// The user has the last word.
+pub(super) fn skin_or_chroma<'c>(category: &'c str, name: &str, files: &[ModEntry]) -> &'c str {
+    const MODEL: [u8; 4] = [0x33, 0x22, 0x11, 0x00];
+    let name = name.to_lowercase();
+    let named = ["chroma", "croma", "recolor"].iter().any(|w| name.contains(w));
+    if category == "skin" && (named || !files.iter().any(|e| e.data.starts_with(&MODEL))) {
+        return "chroma";
+    }
+    category
+}
+
+/// The skin of the library the chroma `m` belongs to: the one its name begins with. None: an official skin.
+fn parent_of<'m>(m: &LibraryMod, skins: &[&'m LibraryMod]) -> Option<&'m LibraryMod> {
+    let name = m.name.to_lowercase();
+    let its =
+        |s: &&&LibraryMod| s.category == "skin" && s.id != m.id && name.starts_with(&s.name.trim().to_lowercase());
+    skins.iter().filter(its).max_by_key(|s| s.name.len()).copied()
+}
+
 /// Find out which official skins the mods imported by an older version show on.
 fn fill_skins(app: &SharedApp) {
     let missing: Vec<(String, String)> = {
         let mods = app.mods.lock().unwrap();
-        mods.iter().filter(|m| m.skins.is_none()).map(|m| (m.id.clone(), m.mod_path.clone())).collect()
+        mods.iter().filter(|m| m.skins.is_none() || !m.kind_known).map(|m| (m.id.clone(), m.mod_path.clone())).collect()
     };
     if missing.is_empty() {
         return;
@@ -114,6 +134,8 @@ fn fill_skins(app: &SharedApp) {
         let mut mods = app.mods.lock().unwrap();
         if let Some(m) = mods.iter_mut().find(|m| m.id == id) {
             m.skins = Some(skins);
+            m.category = skin_or_chroma(&m.category, &loaded.meta.name, &loaded.entries).to_string();
+            m.kind_known = true;
             if let Err(e) = app.save_library(&mods) {
                 log::warn(format!("the library could not be saved: {e:#}"));
             }
@@ -226,15 +248,15 @@ pub(super) fn answer(app: &Arc<SharedApp>, request: &Request) -> Response {
 }
 
 /// The skins on offer for `champion`, and how far the last choice is.
-fn skins_for(app: &SharedApp, champion: &str) -> Value {
+pub(super) fn skins_for(app: &SharedApp, champion: &str) -> Value {
     let champion = champion.to_ascii_lowercase();
     let state = super::view::page_state(app);
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
     let mods = app.mods.lock().unwrap().clone();
     let shown = list(&state["mods"]);
-    let offered: Vec<Value> = mods
+    let ours: Vec<&LibraryMod> = mods.iter().filter(|m| m.available && is_for(m, &champion)).collect();
+    let offered: Vec<Value> = ours
         .iter()
-        .filter(|m| m.available && is_for(m, &champion))
         .map(|m| {
             let card = shown.iter().find(|c| c["id"] == m.id.as_str()).cloned().unwrap_or_default();
             let others: Vec<&String> = m.skins.iter().flat_map(|s| s.keys()).filter(|c| **c != champion).collect();
@@ -244,6 +266,8 @@ fn skins_for(app: &SharedApp, champion: &str) -> Value {
                 "has_thumb": m.thumb_file.is_some(),
                 "skins": m.skins.as_ref().and_then(|s| s.get(&champion)),
                 "others": others,
+                "chroma": m.category == "chroma",
+                "parent": (m.category == "chroma").then(|| parent_of(m, &ours)).flatten().map(|p| &p.id),
                 "enabled": m.enabled,
                 "applied": card["applied"],
                 "refused": card["refused"]["text"],

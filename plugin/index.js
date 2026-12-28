@@ -22,6 +22,11 @@ let open = false;
 let working = false;
 let ticking = null;
 let ui = null;
+let rawSkins = null; // the carousel as the client has it
+let rawInfo = null;
+let wanted; // the choice under way: a mod, or null for none
+const listeners = new Set(); // what the client shows its skins with
+const FIRST_ID = 900; // the numbers of the custom skins of a champion; the official ones are far below
 
 // --- Requests ---------------------------------------------------------------------------------------------
 
@@ -116,6 +121,7 @@ function onSession(next) {
   if (id !== championId) {
     championId = id;
     offer = null;
+    wanted = undefined;
     message = '';
     if (id > 0) load();
   }
@@ -139,18 +145,20 @@ async function load() {
 
 function accept(answer, forChampion) {
   if (forChampion !== championId) return false;
+  const before = JSON.stringify(offer?.mods?.map((m) => [m.id, m.name, m.enabled, m.chroma, m.parent]));
   offer = answer;
   message = '';
   if (hideLocked !== answer.hide_locked) {
     hideLocked = answer.hide_locked;
     window.DataStore?.set('skinlabs-hide-locked', hideLocked);
   }
+  if (before !== JSON.stringify(offer.mods.map((m) => [m.id, m.name, m.enabled, m.chroma, m.parent]))) replay();
   return true;
 }
 
 /** Follow the work of SkinLabs until it is done. */
-async function follow(forChampion) {
-  while (offer?.busy && forChampion === championId && session) {
+async function follow(forChampion, changed = () => false) {
+  while (offer?.busy && !changed() && forChampion === championId && session) {
     await new Promise((done) => setTimeout(done, 600));
     if (!accept(await ask('GET', `mods/${encodeURIComponent(alias())}`), forChampion)) return;
     render();
@@ -179,13 +187,30 @@ async function change(work) {
   render();
 }
 
-const choose = (mod) => change(async (forChampion) => {
-  if (mod) await putOfficialSkin(mod);
-  if (accept(await ask('POST', 'select', { champion: alias(), id: mod?.id ?? null }), forChampion)) {
-    render();
-    await follow(forChampion);
+/** Put `mod` on, or none. A choice made meanwhile follows; `official`: the client selects the official skin. */
+async function choose(mod, official = false) {
+  if (tooLate(session?.timer)) {
+    replay();
+    return;
   }
-});
+  wanted = mod;
+  replay();
+  if (working) return;
+  await change(async (forChampion) => {
+    while (wanted !== undefined && forChampion === championId) {
+      const now = wanted;
+      if (now && !official) await putOfficialSkin(now);
+      const answer = await ask('POST', 'select', { champion: alias(), id: now?.id ?? null });
+      if (!accept(answer, forChampion)) return;
+      render();
+      await follow(forChampion, () => wanted !== now);
+      official = true;
+      if (wanted === now) wanted = undefined;
+    }
+  });
+  wanted = undefined;
+  replay();
+}
 
 const add = () => change(async (forChampion) => {
   const answer = await ask('POST', 'add', { champion: alias() });
@@ -202,27 +227,144 @@ const add = () => change(async (forChampion) => {
 export const withoutLocked = (skins) => (hideLocked && Array.isArray(skins)
   ? skins.filter((s) => s.unlocked || s.isBase) : skins);
 
-/** The carousel gets its skins from `getDataBinding` of the client's own library: it gets fewer of them. */
+// --- Custom skins in the client's own carousel ----------------------------------------------------------------
+
+/** The number of a custom skin among those of `champion`. */
+export const customId = (champion, mods, mod) => champion * 1000 + FIRST_ID + mods.indexOf(mod);
+
+/** The skins of the client with the custom `mods` among them: each as a skin of the champion, or as a chroma of
+ * the skin it belongs to. */
+export function withCustoms(skins, champion, mods, picture) {
+  if (!Array.isArray(skins) || !mods?.length || Math.floor((skins[0]?.id || 0) / 1000) !== champion) return skins;
+  const has = owned(skins);
+  const base = skins.find((s) => s.isBase) || skins[0];
+  const out = skins.map((s) => ({ ...s, childSkins: [...(s.childSkins || [])] }));
+  const officialOf = (mod) => {
+    const id = officialFor(mod.skins, champion, base.id, has);
+    if (id === 0) return null;
+    return skins.find((s) => s.id === id || s.childSkins?.some((c) => c.id === id)) || base;
+  };
+  const made = (mod, like) => ({
+    ...like, id: customId(champion, mods, mod), name: mod.name, championId: champion, isBase: false, unlocked: true, disabled: false,
+    stillObtainable: false, productType: null, rarityGemPath: '', emblems: [], splashVideoPath: null, groupSplash: '',
+    ownership: { ...like.ownership, owned: true, loyaltyReward: false }, childSkins: [], colors: [], chromaPreviewPath: null,
+    parentSkinId: undefined, tilePath: picture(mod) || like.tilePath,
+  });
+  for (const mod of mods.filter((m) => !m.chroma)) {
+    const like = officialOf(mod);
+    if (like) out.push(made(mod, like));
+  }
+  for (const mod of mods.filter((m) => m.chroma)) {
+    const like = officialOf(mod);
+    const parent = mod.parent ? out.find((s) => s.id === customId(champion, mods, mods.find((m) => m.id === mod.parent)))
+      : like && out.find((s) => s.id === like.id);
+    if (!like || !parent) continue;
+    const image = picture(mod);
+    // A skin without chromas gets a wheel: the client looks for the picture of its own preview.
+    parent.chromaPreviewPath ||= parent.tilePath;
+    parent.childSkins.push({
+      ...made(mod, like), parentSkinId: parent.id, chromaPreviewPath: image || like.tilePath, chromaPath: image || like.tilePath,
+      colors: [image ? `url("${image}") center / cover` : '#f2559c'],
+    });
+  }
+  return out;
+}
+
+const picture = (mod) => (mod.has_thumb && bridge ? `${bridge.url}/api/thumb/${encodeURIComponent(mod.id)}` : '');
+const modOf = (id) => offer?.mods?.find((m) => customId(championId, offer.mods, m) === id);
+
+const shownSkins = () => withCustoms(withoutLocked(rawSkins), championId, offer?.stopped ? [] : offer?.mods, picture);
+
+/** The client is told that the custom skin in use is the one selected. */
+function shownInfo() {
+  const mod = wanted === undefined ? offer?.mods?.find((m) => m.enabled) : offer?.mods?.find((m) => m.id === wanted?.id);
+  if (!rawInfo || !mod || offer.stopped || (wanted === undefined && !showsOnSelected(mod))) return rawInfo;
+  return { ...rawInfo, selectedSkinId: customId(championId, offer.mods, mod) };
+}
+
+/** Show the skins again, after something changed here. */
+function replay() {
+  for (const what of ['skins', 'info']) {
+    for (const l of listeners) {
+      const data = what === 'skins' ? rawSkins : rawInfo;
+      if (l.what !== what || !data || l.context?.isDestroyed || l.context?.isDestroying) continue;
+      try {
+        l.show(what === 'skins' ? shownSkins() : shownInfo());
+      } catch (e) {
+        console.warn('[SkinLabs]', e);
+      }
+    }
+  }
+}
+
+/** The client selects skins with a request: one for a custom skin becomes that of the official skin below it. */
+function translateSelection(body) {
+  let asked;
+  try {
+    asked = JSON.parse(body);
+  } catch {
+    return body;
+  }
+  if (!asked?.selectedSkinId) return body;
+  const mod = modOf(asked.selectedSkinId);
+  if (!mod) {
+    if (wanted || offer?.mods?.some((m) => m.enabled)) setTimeout(() => choose(null, true));
+    return body;
+  }
+  const official = officialFor(mod.skins, championId, selectedSkin, owned(rawSkins)) ?? selectedSkin;
+  setTimeout(() => choose(mod, true));
+  return JSON.stringify({ ...asked, selectedSkinId: official || selectedSkin });
+}
+
+function watchSelections() {
+  const { open: openRequest, send } = XMLHttpRequest.prototype;
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    this.skinlabs = /^patch$/i.test(method) && String(url).endsWith(`${CHAMP_SELECT}/session/my-selection`);
+    return openRequest.call(this, method, url, ...rest);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    return send.call(this, this.skinlabs && typeof body === 'string' ? translateSelection(body) : body);
+  };
+}
+
+/** The carousel gets its skins from `getDataBinding` of the client's own library: ours are put among them. */
 export function filterCarousel(libs) {
   const original = libs.getDataBinding;
   if (typeof original !== 'function') return;
   libs.getDataBinding = function getDataBinding(plugin, ...rest) {
-    const bind = original.call(this, plugin, ...rest);
-    if (plugin !== 'rcp-fe-lol-champ-select') return bind;
-    const filtered = function (path, ...others) {
-      const binding = bind.call(this, path, ...others);
+    const made = original.call(this, plugin, ...rest);
+    return plugin === 'rcp-fe-lol-champ-select' ? Promise.resolve(made).then(withFilter) : made;
+  };
+  function withFilter(bind) {
+    const filtered = (self, [path, ...others]) => {
+      const binding = Reflect.apply(bind, self, [path, ...others]);
       if (path !== '/lol-champ-select' || binding.skinlabs) return binding;
       const observe = binding.observe;
       binding.skinlabs = true;
       binding.observe = function (what, context, callback, ...more) {
-        const given = what === '/v1/skin-carousel-skins' && typeof callback === 'function'
-          ? function (skins, ...args) { return callback.call(this, withoutLocked(skins), ...args); } : callback;
-        return observe.call(this, what, context, given, ...more);
+        const kind = { '/v1/skin-carousel-skins': 'skins', '/v1/skin-selector-info': 'info' }[what];
+        if (!kind || typeof callback !== 'function') return observe.call(this, what, context, callback, ...more);
+        const listener = { what: kind, context, show: (data) => callback.call(context, data) };
+        listeners.add(listener);
+        return observe.call(this, what, context, (data) => {
+          if (kind === 'skins') rawSkins = data;
+          else {
+            rawInfo = data;
+            selectedSkin = data?.selectedSkinId || 0;
+          }
+          listener.show(kind === 'skins' ? shownSkins() : shownInfo());
+        }, ...more);
+      };
+      const { unobserve } = binding;
+      binding.unobserve = function (what, context, ...more) {
+        for (const l of listeners) if (l.context === context) listeners.delete(l);
+        return unobserve?.call(this, what, context, ...more);
       };
       return binding;
     };
-    return Object.assign(filtered, bind);
-  };
+    // A proxy: everything else the function has (`bindTo`) stays as it is.
+    return new Proxy(bind, { apply: (_, self, args) => filtered(self, args) });
+  }
 }
 
 // --- What the player sees -----------------------------------------------------------------------------------
@@ -322,6 +464,10 @@ function render() {
     home.append(ui.button);
   }
   ui.button.setAttribute('aria-expanded', String(open));
+  const inUse = offer?.mods?.find((m) => m.enabled);
+  const label = message ? 'Skins custom: ver problema' : working || offer?.busy ? 'Aplicando skin…'
+    : inUse?.applied && showsOnSelected(inUse) ? 'Skin custom pronta' : 'Skins custom';
+  if (ui.button.textContent !== label) ui.button.textContent = label;
   if (!open) {
     ui.panel.remove();
     return;
@@ -350,7 +496,7 @@ function render() {
       tile.append(picture, el('span', 'skinlabs-name', mod ? mod.name : 'Sem custom'));
       tile.title = !mod ? 'Usar a skin oficial' : mod.name + (mod.others?.length ? ` (também muda: ${mod.others.join(', ')})` : '');
       tile.setAttribute('aria-pressed', String(mod ? !!mod.enabled : !on));
-      tile.onclick = () => choose(mod);
+      tile.onclick = () => (working ? undefined : choose(mod));
       const item = el('li', '');
       item.append(tile);
       return item;
@@ -378,6 +524,7 @@ export function init(context) {
       console.warn('[SkinLabs] the carousel stays as it is:', e);
     }
   });
+  watchSelections();
   rcp.postInit('rcp-fe-lol-champ-select', (api) => {
     screen = api;
     api.addEventListener('show', render);

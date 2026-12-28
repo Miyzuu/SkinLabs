@@ -13,8 +13,8 @@
 
 mod checks;
 mod client;
-mod cloud;
 mod close;
+mod cloud;
 mod containers;
 mod dialogs;
 mod http;
