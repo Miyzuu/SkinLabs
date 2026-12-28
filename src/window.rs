@@ -11,7 +11,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Icon, ResizeDirection, Theme, WindowBuilder};
-use wry::{DragDropEvent, WebViewBuilder};
+use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
 /// Class of the app's window, by which a second start finds it.
 pub const WINDOW_CLASS: &str = "SkinLabsWindow";
@@ -72,6 +72,11 @@ enum UserEvent {
     Stopped(Stopped),
 }
 
+/// Where the browser that shows the page keeps its data.
+pub fn webview_dir() -> std::path::PathBuf {
+    magnolia::state_dir().join("webview")
+}
+
 /// Decode the embedded MyLabs PNG into a native Windows window/taskbar icon.
 pub fn build_app_icon() -> Option<Icon> {
     const LOGO_64: &[u8] = include_bytes!("../assets/mylabs-64.png");
@@ -118,7 +123,10 @@ pub fn run(app: App) -> ! {
     let tray = crate::tray::install(handle, move || {
         let _ = tray_proxy.send_event(UserEvent::Quit);
     });
-    let webview = WebViewBuilder::new()
+    // By default it is beside the exe. The browser runs without the rights of an administrator, even when the app has
+    // them, and can't write in Program Files.
+    let mut context = WebContext::new(Some(webview_dir()));
+    let webview = WebViewBuilder::with_web_context(&mut context)
         .with_url(&app.url)
         .with_transparent(true)
         .with_ipc_handler(move |message| {

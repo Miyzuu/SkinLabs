@@ -128,6 +128,7 @@ fn uninstall(library: bool, step: impl Fn(&str)) -> Result<()> {
     for link in [start_menu()?, desktop_link()?] {
         let _ = fs::remove_file(link);
     }
+    let _ = fs::remove_dir_all(crate::window::webview_dir());
     if library && state.is_dir() {
         step("Apagando a biblioteca…");
         fs::remove_dir_all(&state).context("Parte da biblioteca não pôde ser apagada")?;

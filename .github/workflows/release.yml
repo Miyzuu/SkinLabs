@@ -52,6 +52,13 @@ jobs:
           foreach ($path in @("$dir\SkinLabs.exe", $key) + $links) { if (-not (Test-Path $path)) { throw "missing: $path" } }
           $target = (New-Object -ComObject WScript.Shell).CreateShortcut($links[0]).TargetPath
           if ($target -ne "$dir\SkinLabs.exe") { throw "the shortcut opens $target" }
+          $app = Start-Process "$dir\SkinLabs.exe" -PassThru
+          Start-Sleep 12
+          if ($app.HasExited) { throw "closed by itself: $($app.ExitCode)" }
+          Stop-Process $app
+          Start-Sleep 3
+          if (-not (Test-Path "$env:LOCALAPPDATA\SkinLabs\webview\EBWebView")) { throw "no data of the window" }
+          if (Test-Path "$dir\SkinLabs.exe.WebView2") { throw "data of the window in Program Files" }
           Run .\SkinLabs-Instalador.exe --silent # over itself
           Run "$dir\SkinLabs.exe" "--uninstall --silent"
           Start-Sleep 8
