@@ -4,7 +4,7 @@
   #define Exe "target\release\magnolia.exe"
 #endif
 ; The version of SkinLabs (src/ui/client.rs); the one in the exe is that of its engine.
-#define Version "0.1.0"
+#define Version "0.1.1"
 #define Url "https://github.com/Miyzuu/SkinLabs"
 
 [Setup]
