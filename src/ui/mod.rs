@@ -41,6 +41,8 @@ mod tests;
 pub use client::adopt_magnolia;
 pub use client::VERSION;
 pub use close::Stopped;
+pub use dialogs::pick_folder;
+pub use pengu::leave_client;
 
 use anyhow::{Context, Result};
 use state::SharedApp;

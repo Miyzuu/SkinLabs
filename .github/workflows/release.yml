@@ -1,4 +1,5 @@
-# A tag `vX.Y.Z` publishes SkinLabs.exe, which is where the app and the site look for the newest version.
+# A tag `vX.Y.Z` publishes the installer, for the site, and SkinLabs.exe, for the update inside the app. Both are
+# the same program: under the name of the installer it installs itself (src/setup.rs).
 name: Release
 on:
   push:
@@ -28,6 +29,7 @@ jobs:
           cargo build --release --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target\release\magnolia.exe SkinLabs.exe
+          Copy-Item SkinLabs.exe SkinLabs-Instalador.exe
       - name: It asks for an administrator, and opens
         shell: pwsh
         run: |
@@ -36,8 +38,26 @@ jobs:
           Start-Sleep 12
           if ($app.HasExited) { throw "closed by itself: $($app.ExitCode)" }
           Stop-Process $app
+      - name: The installer installs, and what it installs can be removed
+        shell: pwsh
+        run: |
+          function Run($exe, $arguments) {
+            $p = Start-Process $exe -ArgumentList $arguments -PassThru -Wait
+            if ($p.ExitCode) { throw "$exe $arguments : $($p.ExitCode)" }
+          }
+          $dir = "$env:ProgramFiles\SkinLabs"
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SkinLabs"
+          $links = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SkinLabs.lnk", "$env:PUBLIC\Desktop\SkinLabs.lnk"
+          Run .\SkinLabs-Instalador.exe --silent
+          foreach ($path in @("$dir\SkinLabs.exe", $key) + $links) { if (-not (Test-Path $path)) { throw "missing: $path" } }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($links[0]).TargetPath
+          if ($target -ne "$dir\SkinLabs.exe") { throw "the shortcut opens $target" }
+          Run .\SkinLabs-Instalador.exe --silent # over itself
+          Run "$dir\SkinLabs.exe" "--uninstall --silent"
+          Start-Sleep 8
+          foreach ($path in @($dir, $key) + $links) { if (Test-Path $path) { throw "left behind: $path" } }
       - name: Publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" SkinLabs.exe --title "SkinLabs ${GITHUB_REF_NAME#v}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" SkinLabs-Instalador.exe SkinLabs.exe --title "SkinLabs ${GITHUB_REF_NAME#v}" --generate-notes

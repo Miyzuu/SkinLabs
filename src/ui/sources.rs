@@ -37,7 +37,8 @@ fn collect(dir: &Path, depth: usize, paths: &mut Vec<PathBuf>) -> Result<()> {
 }
 
 pub(super) fn folder(app: &Arc<SharedApp>) -> Result<Value, Refused> {
-    let Some(dir) = super::dialogs::pick_folder(false).map_err(invalid)? else {
+    let Some(dir) = super::dialogs::pick_folder("Escolha a pasta de mods do outro aplicativo", "").map_err(invalid)?
+    else {
         return import(app, &json!({"paths": []}));
     };
     let mut paths = Vec::new();

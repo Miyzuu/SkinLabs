@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod session_end;
+mod setup;
 mod single_instance;
 mod tray;
 mod win32;
@@ -15,6 +16,9 @@ fn main() {
     if args.next().as_deref() == Some("--after") {
         args.next().and_then(|id| id.parse().ok()).into_iter().for_each(win32::wait_for);
     }
+    if setup::run() {
+        return;
+    }
     if !single_instance::claim_single_instance() {
         return;
     }
@@ -27,6 +31,7 @@ fn main() {
         _ => {}
     }
     log_crashes(log::path(&state_dir));
+    setup::note_version();
     let webview = wry::webview_version().unwrap_or_else(|e| format!("not found ({e})"));
     log::info(format!(
         "SkinLabs {} started, engine Magnolia {}, WebView2 {webview}",

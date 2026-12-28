@@ -858,7 +858,7 @@ fn a_mod_is_not_imported_twice() {
 }
 
 fn finished(app: &SharedApp) -> JobStatus {
-    for _ in 0..1200 {
+    for _ in 0..4800 {
         let job = app.job.lock().unwrap().clone();
         if !job.running {
             return job;

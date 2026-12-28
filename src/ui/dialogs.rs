@@ -132,27 +132,25 @@ pub(super) fn pick_mod_files() -> Vec<PathBuf> {
 
 /// Let the user choose the League folder; `None` when the dialog is cancelled.
 pub(super) fn pick_game_folder() -> Result<Option<String>> {
-    pick_folder(true)
+    pick_folder(r"Select League of Legends Game folder (contains DATA\FINAL)", r"C:\Riot Games\League of Legends\Game")
 }
 
-pub(super) fn pick_folder(game: bool) -> Result<Option<String>> {
+/// Let the user choose a folder, from `start` on; `None` when the dialog is cancelled.
+pub fn pick_folder(title: &str, start: &str) -> Result<Option<String>> {
     let script = r#"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
-if ($env:SKINLABS_FOLDER -eq 'game') {
-$d.Description = 'Select League of Legends Game folder (contains DATA\FINAL)'
-$d.SelectedPath = 'C:\Riot Games\League of Legends\Game'
-} else {
-$d.Description = 'Escolha a pasta de mods do outro aplicativo'
-}
+$d.Description = $env:SKINLABS_TITLE
+$d.SelectedPath = $env:SKINLABS_START
 if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     Write-Output $d.SelectedPath
 }
 "#;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let out = Command::new("powershell")
-        .env("SKINLABS_FOLDER", if game { "game" } else { "mods" })
+        .env("SKINLABS_TITLE", title)
+        .env("SKINLABS_START", start)
         .args(["-NoProfile", "-STA", "-Command", script])
         .creation_flags(CREATE_NO_WINDOW)
         .output()

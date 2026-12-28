@@ -83,6 +83,16 @@ pub(super) fn set_active(state_dir: &Path, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// Take SkinLabs out of the client, before it is uninstalled: without the files, the client would not even start.
+pub fn leave_client(state_dir: &Path) -> Result<()> {
+    set_active(state_dir, false)?;
+    // Our plugin in an installed Pengu Loader.
+    if let Some(plugins) = pengu_core().and_then(|core| plugins_folder(&core).ok()) {
+        let _ = fs::remove_dir_all(plugins.join(OURS));
+    }
+    Ok(())
+}
+
 /// What Windows runs, followed by the command line of the client.
 pub(super) fn command(state_dir: &Path) -> String {
     format!("rundll32 \"{}\", #6000 ", home(state_dir).join("core.dll").display())

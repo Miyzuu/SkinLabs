@@ -73,7 +73,7 @@ enum UserEvent {
 }
 
 /// Decode the embedded MyLabs PNG into a native Windows window/taskbar icon.
-fn build_app_icon() -> Option<Icon> {
+pub fn build_app_icon() -> Option<Icon> {
     const LOGO_64: &[u8] = include_bytes!("../assets/mylabs-64.png");
     let mut decoder = png::Decoder::new(std::io::Cursor::new(LOGO_64));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);

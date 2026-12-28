@@ -33,14 +33,10 @@ $env:CARGO_ENCODED_RUSTFLAGS = @(
 cargo build --release
 ```
 
-The installer is made from that exe with [Inno Setup 6](https://jrsoftware.org/isinfo.php), and takes its version from it:
+The installer is that same exe under the name `SkinLabs-Instalador.exe` (`src/setup.rs`), and `SkinLabs.exe --uninstall`
+removes what it installed. Both take `--silent`.
 
-```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss   # target\installer\Magnolia_Setup_x.y.z.exe
-```
-
-Magnolia updates itself from the latest release on GitHub. For that, the tag is the version (`x.y.z`), the setup is
-attached under the name above, and the exe and the setup are signed with a certificate of the same name as before.
+A tag `vX.Y.Z` that matches `VERSION` in `src/ui/client.rs` tests, builds and publishes both (`.github/workflows/release.yml`).
 
 ## The code
 

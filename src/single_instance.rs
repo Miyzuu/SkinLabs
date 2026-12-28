@@ -44,3 +44,19 @@ pub fn claim_single_instance() -> bool {
     }
     false
 }
+
+/// Whether SkinLabs, or Magnolia, is open. Unlike [`claim_single_instance`], this claims nothing.
+pub fn is_running() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenMutexW(access: u32, inherit: i32, name: *const u16) -> isize;
+        fn CloseHandle(handle: isize) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    let name = wide("Global\\MagnoliaModManager");
+    // SAFETY: the name ends with 0 and outlives the call; the handle is ours to close.
+    unsafe {
+        let mutex = OpenMutexW(SYNCHRONIZE, 0, name.as_ptr());
+        mutex != 0 && CloseHandle(mutex) != 0
+    }
+}
