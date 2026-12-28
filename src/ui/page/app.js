@@ -63,9 +63,20 @@ function showTheme(dark) {
   document.documentElement.classList.toggle('dark', dark);
   document.getElementById('themeBtn').innerHTML = dark ? SUN_SVG : MOON_SVG;
 }
+// The new theme fills the window, from the button outwards.
+function fillWithTheme(dark) {
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return showTheme(dark);
+  const { left, top, width, height } = document.getElementById('themeBtn').getBoundingClientRect();
+  const x = left + width / 2, y = top + height / 2;
+  const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.startViewTransition(() => showTheme(dark)).ready.then(() => {
+    document.documentElement.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] },
+      { duration: 520, easing: 'cubic-bezier(.4, 0, .2, 1)', pseudoElement: '::view-transition-new(root)' });
+  }).catch(() => {}); // the window was hidden meanwhile: the theme is there all the same
+}
 document.getElementById('themeBtn').onclick = () => {
   const dark = !document.documentElement.classList.contains('dark');
-  showTheme(dark);
+  fillWithTheme(dark);
   ask('/api/look', { dark }).catch(e => fail(e.message));
 };
 showTheme(document.documentElement.classList.contains('dark'));

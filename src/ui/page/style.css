@@ -1117,3 +1117,33 @@ html { background: transparent; }
 .card-warn.repaired { padding: 0 8px; }
 .card-use { height: 32px; min-width: 92px; padding-inline: 12px; border-radius: 9px; font-size: 0.75rem; line-height: 1; white-space: nowrap; }
 button.card-gear { border-radius: 9px; }
+
+/* Motion: the chosen filter fills from the left, menus and dialogs grow from where they belong. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 1; }
+.filter-btn { position: relative; isolation: isolate; overflow: hidden; }
+.filter-btn::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: color-mix(in srgb, var(--primary) 20%, transparent); clip-path: inset(0 100% 0 0 round 18px); transition: clip-path .32s cubic-bezier(.3, .7, .2, 1); }
+.filter-btn.active::before, #filterGroup .active::before { clip-path: inset(0 round 18px); }
+.filter-btn.active, #filterGroup .active { background: transparent; }
+#filterGroup .filter-btn > *, #profileMenu svg { transition: transform .2s ease; }
+#filterGroup .filter-btn:hover > :first-child { transform: translateX(2px); }
+#profileMenu { transform-origin: calc(100% - 20px) 0; transition: opacity .18s ease, transform .22s cubic-bezier(.2, .8, .2, 1), display .22s allow-discrete, overlay .22s allow-discrete; opacity: 0; transform: translateY(-6px) scale(.96); }
+#profileMenu:popover-open { opacity: 1; transform: none; }
+@starting-style { #profileMenu:popover-open { opacity: 0; transform: translateY(-6px) scale(.96); } }
+#profileMenu:popover-open button { animation: rise .26s cubic-bezier(.2, .8, .2, 1) backwards; }
+#profileMenu button:nth-child(2) { animation-delay: .03s; }
+#profileMenu button:nth-child(3) { animation-delay: .06s; }
+#profileMenu button:nth-child(4) { animation-delay: .09s; }
+#profileMenu button:nth-child(5) { animation-delay: .12s; }
+#profileMenu button:hover svg { transform: scale(1.12); }
+.card { transition: border-color .18s ease, transform .2s ease; animation: rise .28s cubic-bezier(.2, .8, .2, 1) backwards; }
+.card:hover { transform: translateY(-2px); }
+.overlay.open .modal { animation: rise .24s cubic-bezier(.2, .8, .2, 1); }
+.btn:active:not(:disabled) { transform: scale(.97); }
+#themeBtn svg { animation: turn .4s cubic-bezier(.2, .8, .2, 1); }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes turn { from { opacity: 0; transform: rotate(-90deg) scale(.6); } }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}
+.card:hover, .card:focus-within { z-index: 2; } /* its notes go over the card beside it */
