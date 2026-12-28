@@ -152,7 +152,10 @@ function accept(answer, forChampion) {
     hideLocked = answer.hide_locked;
     window.DataStore?.set('skinlabs-hide-locked', hideLocked);
   }
-  if (before !== JSON.stringify(offer.mods.map((m) => [m.id, m.name, m.enabled, m.chroma, m.parent]))) replay();
+  if (before !== JSON.stringify(offer.mods.map((m) => [m.id, m.name, m.enabled, m.chroma, m.parent]))) {
+    replay();
+    lookAtPictures(offer.mods);
+  }
   return true;
 }
 
@@ -232,6 +235,56 @@ export const withoutLocked = (skins) => (hideLocked && Array.isArray(skins)
 /** The number of a custom skin among those of `champion`. */
 export const customId = (champion, mods, mod) => champion * 1000 + FIRST_ID + mods.indexOf(mod);
 
+// The first letters of the names of colours, in English and Portuguese.
+const COLOURS = [
+  [/^(purple|violet|rox[oa]|violeta|lil[aá][sc]?$)/, '#8b3ff0'], [/^(pink|rosa|magenta)/, '#ff5fb0'], [/^(red|crimson|vermelh|ruby|rubi)/, '#d9252b'],
+  [/^(blue|azul|sapphire|safira)/, '#2b6cf0'], [/^(cyan|ciano|teal|turquoise|turquesa|aqua)/, '#22c7d6'], [/^(green|verde|emerald|esmeralda)/, '#25b04b'],
+  [/^(yellow|amarel)/, '#ffd83a'], [/^(gold|golden|dourad[oa]|ouro)$/, '#d9a520'], [/^(orange|laranja)/, '#ff8a1f'], [/^(brown|marrom)/, '#7a4a24'],
+  [/^(black|pret[oa]|obsidian|obsidiana)$/, '#16161a'], [/^(white|branc[oa]|pearl|p[ée]rola)$/, '#f4f4f4'], [/^(gr[ae]y|silver|cinza|prata)/, '#a7adb5'],
+];
+const seenColours = new Map(); // of the pictures, by mod
+
+/** The colours of a chroma for its button: those its name says (not those of the skin it belongs to), else the one of its picture. */
+export function coloursOf(mod, parentName = '', seen = seenColours.get(mod.id)) {
+  const name = mod.name.toLowerCase();
+  const own = name.startsWith(parentName.toLowerCase()) ? name.slice(parentName.length) : name;
+  const said = own.split(/[^a-zà-ú]+/).map((word) => COLOURS.find(([starts]) => starts.test(word))?.[1]).filter(Boolean);
+  return said.length ? [...new Set(said)].slice(0, 2) : [seen || '#f2559c'];
+}
+
+/** The strongest colour of the pixels `rgba`: of twelve hues, the one with the most colour in it. */
+export function strongest(rgba) {
+  const hues = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
+  for (let i = 0; i < rgba.length; i += 4) {
+    const [r, g, b] = rgba.subarray(i, i + 3);
+    const max = Math.max(r, g, b);
+    const vivid = max - Math.min(r, g, b);
+    if (rgba[i + 3] < 128 || vivid < 40) continue;
+    const hue = max === r ? (g - b) / vivid : max === g ? 2 + (b - r) / vivid : 4 + (r - g) / vivid;
+    const sum = hues[Math.round(((hue + 6) % 6) * 2) % 12];
+    [r, g, b, 1].forEach((v, k) => { sum[k] += v * vivid; });
+  }
+  const best = hues.reduce((a, b) => (b[3] > a[3] ? b : a));
+  return best[3] ? `rgb(${best.slice(0, 3).map((v) => Math.round(v / best[3])).join(', ')})` : '#8a8f98';
+}
+
+/** Look at the pictures of the chromas whose name says no colour. */
+async function lookAtPictures(mods) {
+  for (const mod of mods.filter((m) => m.chroma && m.has_thumb && !seenColours.has(m.id))) {
+    try {
+      const res = await fetch(`${bridge.url}/client/thumb/${encodeURIComponent(mod.id)}`, { headers: { 'x-magnolia-token': bridge.token } });
+      if (!res.ok) continue;
+      const canvas = Object.assign(document.createElement('canvas'), { width: 32, height: 32 });
+      const draw = canvas.getContext('2d');
+      draw.drawImage(await createImageBitmap(await res.blob()), 0, 0, 32, 32);
+      seenColours.set(mod.id, strongest(draw.getImageData(0, 0, 32, 32).data));
+      replay();
+    } catch (e) {
+      console.warn('[SkinLabs]', e);
+    }
+  }
+}
+
 /** The skins of the client with the custom `mods` among them: each as a skin of the champion, or as a chroma of
  * the skin it belongs to. */
 export function withCustoms(skins, champion, mods, picture) {
@@ -264,7 +317,7 @@ export function withCustoms(skins, champion, mods, picture) {
     parent.chromaPreviewPath ||= parent.tilePath;
     parent.childSkins.push({
       ...made(mod, like), parentSkinId: parent.id, chromaPreviewPath: image || like.tilePath, chromaPath: image || like.tilePath,
-      colors: [image ? `url("${image}") center / cover` : '#f2559c'],
+      colors: coloursOf(mod, mods.find((m) => m.id === mod.parent)?.name),
     });
   }
   return out;

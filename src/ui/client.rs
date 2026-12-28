@@ -228,7 +228,11 @@ pub(super) fn answer(app: &Arc<SharedApp>, request: &Request) -> Response {
     let answer = match (request.method.as_str(), what) {
         ("GET", what) => match what.strip_prefix("mods/") {
             Some(champion) => Ok(skins_for(app, champion)),
-            None => return Response::not_found(),
+            // With leave to read its pixels, which `/api/thumb/` does not give.
+            None => {
+                let picture = what.strip_prefix("thumb/").and_then(|id| super::preview::thumbnail(app, id));
+                return picture.map_or_else(Response::not_found, |(kind, bytes)| Response::ok(kind, bytes));
+            }
         },
         ("POST", "select") => body().and_then(|b| {
             let champion = text(&b, "champion").to_ascii_lowercase();

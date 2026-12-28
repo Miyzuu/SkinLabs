@@ -1,7 +1,7 @@
 // node --test plugin/test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { customId, filterCarousel, me, officialFor, owned, status, tooLate, withCustoms } from './index.js';
+import { coloursOf, customId, filterCarousel, me, officialFor, owned, status, strongest, tooLate, withCustoms } from './index.js';
 
 test('locks near the end of the final phase, sooner than the match', () => {
   const at = (left, total, more) => tooLate({ phase: 'FINALIZATION', adjustedTimeLeftInPhase: left, totalTimeInPhase: total, internalNowInEpochMs: 1000, ...more }, 1000);
@@ -81,4 +81,14 @@ test('custom skins are skins of the champion, recolours are chromas', () => {
   assert.deepEqual(base.childSkins.map((c) => [c.name, c.parentSkinId, c.id]), [['Red', 233000, customId(233, mods, mods[2])]]);
   assert.deepEqual(ten.childSkins.map((c) => c.name ?? c.id), [233011, 'Ten']);
   assert.equal(withCustoms(skins, 62, mods, () => ''), skins); // the skins of the champion before
+});
+
+test('the button of a chroma has its colour', () => {
+  const of = (name, parent, seen) => coloursOf({ id: 'x', name }, parent, seen);
+  assert.deepEqual(of('Jack o Valentine Briar Purple Chroma', 'Jack o Valentine Briar'), ['#8b3ff0']);
+  assert.deepEqual(of('Red Riding Briar Azul', 'Red Riding Briar'), ['#2b6cf0']);
+  assert.deepEqual(of('Briar preto e dourado'), ['#16161a', '#d9a520']);
+  assert.deepEqual(of('Briar v2', 'Briar', 'rgb(1, 2, 3)'), ['rgb(1, 2, 3)']);
+  assert.equal(strongest(Uint8ClampedArray.of(255, 255, 255, 255, 120, 20, 200, 255, 120, 20, 200, 255, 200, 20, 20, 255)), 'rgb(120, 20, 200)');
+  assert.equal(strongest(Uint8ClampedArray.of(9, 9, 9, 255)), '#8a8f98');
 });
