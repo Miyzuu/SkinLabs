@@ -1319,6 +1319,22 @@ fn the_plugin_goes_into_pengu_loader() {
 }
 
 #[test]
+fn plugin_command_uses_plain_paths() {
+    use super::pengu::{command, loader, Loader};
+    let dir = Path::new(r"\\?\C:\Users\Test User\SkinLabs");
+    let expected = r#"rundll32 "C:\Users\Test User\SkinLabs\pengu\core.dll", #6000 "#;
+    let legacy = r#"rundll32 "\\?\C:\Users\Test User\SkinLabs\pengu\core.dll", #6000 "#;
+    for state in [dir, Path::new(r"C:\Users\Test User\SkinLabs")] {
+        assert_eq!(command(state), expected);
+        assert_eq!(loader(state, expected), Loader::Current);
+        assert_eq!(loader(state, legacy), Loader::Legacy);
+        assert_eq!(loader(state, &legacy.replace("SkinLabs", "Other")), Loader::Other);
+        assert_eq!(loader(state, &legacy.replace("rundll32", "other.exe")), Loader::Other);
+        assert_eq!(loader(state, ""), Loader::Other);
+    }
+}
+
+#[test]
 fn plugins_of_the_client() {
     use super::pengu::*;
     let (_, dir) = test_app("pengu");

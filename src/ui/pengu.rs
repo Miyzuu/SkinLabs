@@ -5,11 +5,11 @@
 //! an administrator may change ([`set_active`]). One loader fits there: turning ours on takes over from an
 //! installed Pengu Loader, with its plugins and their settings.
 
-use super::client::{pengu_core, plugins_folder, set_plugins};
+use super::client::{debugger_of_the_client, pengu_core, plugins_folder, set_plugins};
 use super::routes::explore;
 use super::state::SharedApp;
 use crate::apply::state::{is_league_running, league_client};
-use crate::files::{norm_path, write_atomic};
+use crate::files::write_atomic;
 use crate::log;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -52,10 +52,40 @@ pub(super) fn prepare(state_dir: &Path) -> Result<PathBuf> {
     Ok(plugins)
 }
 
-/// Whether the client starts with our loader.
+#[derive(Debug, PartialEq)]
+pub(super) enum Loader {
+    Current,
+    Legacy,
+    Other,
+}
+
+// Match the whole command, so another program mentioning our DLL is left alone.
+pub(super) fn loader(state_dir: &Path, value: &str) -> Loader {
+    let ours = command(state_dir);
+    let value = value.trim_end();
+    if value.eq_ignore_ascii_case(ours.trim_end()) {
+        Loader::Current
+    } else if value.eq_ignore_ascii_case(command_with_prefix(state_dir, r"\\?\").trim_end()) {
+        Loader::Legacy
+    } else {
+        Loader::Other
+    }
+}
+
+fn registered(state_dir: &Path) -> Loader {
+    loader(state_dir, &debugger_of_the_client().unwrap_or_default())
+}
+
 pub(super) fn is_active(state_dir: &Path) -> bool {
-    let ours = norm_path(&home(state_dir).join("core.dll").to_string_lossy());
-    pengu_core().is_some_and(|core| norm_path(&core.to_string_lossy()) == ours)
+    registered(state_dir) != Loader::Other
+}
+
+pub(super) fn repair_legacy_path(state_dir: &Path) -> Result<()> {
+    if registered(state_dir) == Loader::Legacy {
+        write_debugger(state_dir, true)?;
+        anyhow::ensure!(registered(state_dir) == Loader::Current, "O Windows não corrigiu o caminho do Pengu.");
+    }
+    Ok(())
 }
 
 /// Turn the plugins of the client on or off. Windows asks the user for the rights of an administrator.
@@ -63,9 +93,7 @@ pub(super) fn set_active(state_dir: &Path, on: bool) -> Result<()> {
     if is_active(state_dir) == on {
         return Ok(());
     }
-    const KEY: &str =
-        r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LeagueClientUx.exe";
-    let arguments = if on {
+    if on {
         let plugins = prepare(state_dir)?;
         // The plugins of the loader ours takes the place of come along.
         if let Some(theirs) = pengu_core() {
@@ -73,14 +101,22 @@ pub(super) fn set_active(state_dir: &Path, on: bool) -> Result<()> {
                 anyhow::bail!("Não foi possível copiar os plugins do Pengu Loader, então nada mudou. {e:#}");
             }
         }
+    }
+    write_debugger(state_dir, on)?;
+    anyhow::ensure!(is_active(state_dir) == on, "O Windows não aplicou a mudança.");
+    log::info(if on { "plugins of the client turned on" } else { "plugins of the client turned off" });
+    Ok(())
+}
+
+fn write_debugger(state_dir: &Path, on: bool) -> Result<()> {
+    const KEY: &str =
+        r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LeagueClientUx.exe";
+    let arguments = if on {
         format!(r#"add "{KEY}" /v Debugger /t REG_SZ /d "{}" /f"#, command(state_dir).replace('"', "\\\""))
     } else {
         format!(r#"delete "{KEY}" /v Debugger /f"#)
     };
-    run_as_admin("reg.exe", &arguments)?;
-    anyhow::ensure!(is_active(state_dir) == on, "O Windows não aplicou a mudança.");
-    log::info(if on { "plugins of the client turned on" } else { "plugins of the client turned off" });
-    Ok(())
+    run_as_admin("reg.exe", &arguments)
 }
 
 /// Take SkinLabs out of the client, before it is uninstalled: without the files, the client would not even start.
@@ -95,7 +131,15 @@ pub fn leave_client(state_dir: &Path) -> Result<()> {
 
 /// What Windows runs, followed by the command line of the client.
 pub(super) fn command(state_dir: &Path) -> String {
-    format!("rundll32 \"{}\", #6000 ", home(state_dir).join("core.dll").display())
+    command_with_prefix(state_dir, "")
+}
+
+fn command_with_prefix(state_dir: &Path, prefix: &str) -> String {
+    let core = home(state_dir).join("core.dll");
+    let path = core.to_string_lossy();
+    // Pengu uses forward slashes for plugin files, which Windows rejects in verbatim paths.
+    let path = path.trim_start_matches(r"\\?\");
+    format!("rundll32 \"{prefix}{path}\", #6000 ")
 }
 
 fn run_as_admin(program: &str, arguments: &str) -> Result<()> {

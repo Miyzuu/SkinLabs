@@ -34,7 +34,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Version of SkinLabs. The one of the package stays that of the engine: it is part of its caches.
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.3.1";
 
 /// Paths the page of the League client may ask for.
 pub(super) const PREFIX: &str = "/client/";
@@ -312,6 +312,9 @@ fn add(app: &Arc<SharedApp>, champion: &str) -> Result<Value, Refused> {
 /// Start what belongs to the client. `url`: where this app answers.
 pub(super) fn start(app: &Arc<SharedApp>, url: &str) {
     try_plugin(app, url);
+    if let Err(e) = pengu::repair_legacy_path(&app.state_dir) {
+        log::warn(format!("could not repair the Pengu path: {e:#}"));
+    }
     let filled = app.clone();
     thread::spawn(move || fill_skins(&filled));
     let watched = app.clone();
@@ -381,7 +384,7 @@ pub(super) fn pengu_core() -> Option<PathBuf> {
 }
 
 /// The program Windows starts in place of the interface of the League client.
-fn debugger_of_the_client() -> Option<String> {
+pub(super) fn debugger_of_the_client() -> Option<String> {
     #[link(name = "advapi32")]
     extern "system" {
         fn RegGetValueW(
