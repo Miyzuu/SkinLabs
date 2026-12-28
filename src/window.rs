@@ -106,7 +106,7 @@ pub fn build_app_icon() -> Option<Icon> {
 }
 
 fn initial_size(screen: LogicalSize<f64>) -> LogicalSize<f64> {
-    LogicalSize::new((screen.width * 0.9).min(1409.0), (screen.height * 0.9).min(848.0))
+    LogicalSize::new((screen.width * 0.9).min(1500.0), (screen.height * 0.9).min(850.0))
 }
 
 /// Show the page of `app` until the window is closed. That ends the process, once the patcher is stopped:
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn library_opens_at_the_requested_size_and_fits_smaller_screens() {
-        assert_eq!(initial_size(LogicalSize::new(1920.0, 1080.0)), LogicalSize::new(1409.0, 848.0));
+        assert_eq!(initial_size(LogicalSize::new(1920.0, 1080.0)), LogicalSize::new(1500.0, 850.0));
         assert_eq!(initial_size(LogicalSize::new(1280.0, 720.0)), LogicalSize::new(1152.0, 648.0));
     }
 
