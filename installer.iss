@@ -24,7 +24,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; Held by a running Magnolia (src/single_instance.rs): it must be closed first.
 AppMutex=Global\MagnoliaModManager
-SetupIconFile=assets\magnolia.ico
+SetupIconFile=assets\mylabs.ico
 UninstallDisplayName=Magnolia
 UninstallDisplayIcon={app}\magnolia.exe
 WizardStyle=modern

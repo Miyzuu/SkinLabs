@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR" class="__MAGNOLIA_THEME__">
+<html lang="pt-BR" class="__MAGNOLIA_THEME__" data-risk-pending="__RISK_PENDING__">
 <head>
   <meta charset="UTF-8" />
   <meta name="magnolia-token" content="__MAGNOLIA_TOKEN__" />
@@ -7,36 +7,42 @@
   <title>SkinLabs</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&amp;family=Raleway:wght@500;600;700&amp;display=swap" rel="stylesheet" />
   <link href="/style.css" rel="stylesheet" />
 </head>
 <body>
   <header>
     <div class="header-inner">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">
-          <img src="/logo.png" alt="" />
-        </div>
+        <div class="brand-text">MyLabs<small aria-label="by miyzu"><span>b</span><span>y</span><span></span><span>m</span><span>i</span><span>y</span><span>z</span><span>u</span></small></div>
+        <svg viewBox="0 0 22 36" aria-hidden="true"><path d="M3 1v27h16M13 21l6 7-6 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <h1>SkinLabs</h1>
       </div>
 
       <div class="actions">
-        <button id="patcherBtn" class="btn btn-primary" title="Liga ou desliga os mods no jogo">
+        <button id="patcherBtn" class="btn btn-outline" title="Liga ou desliga os mods no jogo">
           <span id="patcherIconWrap" style="display:inline-flex;align-items:center"></span>
           <span id="patcherBtnText">Ligar mods</span>
         </button>
         <button id="themeBtn" class="btn btn-ghost btn-icon" title="Trocar o tema" aria-label="Trocar o tema"></button>
-        <button id="settingsBtn" class="btn btn-ghost btn-icon" title="Configurações" aria-label="Configurações">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-        <button id="folderBtn" class="btn btn-outline">
+        <button id="folderBtn" aria-label="Pasta" title="Abrir pasta da biblioteca" class="btn btn-outline">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           <span class="label">Pasta</span>
         </button>
-        <button id="importBtn" class="btn btn-primary">
+        <button id="importBtn" aria-label="Adicionar skin" title="Adicionar skin" class="btn btn-primary">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           <span class="label">Adicionar skin</span>
         </button>
+        <button id="profileBtn" class="btn" popovertarget="profileMenu" aria-label="Menu do perfil" title="Perfil e configurações">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+        </button>
+        <div id="profileMenu" popover>
+          <button id="accountBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Perfil</button>
+          <button id="settingsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Configurações</button>
+          <button id="mendAllBtn"><svg viewBox="0 0 24 24"><path d="M14 6a5 5 0 0 0-6 6L2 18l4 4 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-4Z"/></svg>Reparar mods</button>
+          <button id="disableAllBtn" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg>Desabilitar biblioteca inteira</button>
+          <button data-window="quit"><svg viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>Sair do SkinLabs</button>
+        </div>
       </div>
     </div>
   </header>
@@ -45,7 +51,7 @@
   <div class="window-buttons">
     <button data-window="minimize" title="Minimizar" aria-label="Minimizar"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 5.5h10"/></svg></button>
     <button data-window="maximize" title="Maximizar" aria-label="Maximizar"><svg class="maximize" viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x="0.5" y="0.5" width="9" height="9" rx="1"/></svg><svg class="restore" viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x="0.5" y="2.5" width="7" height="7" rx="1"/><path d="M2.5 2.5v-1a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/></svg></button>
-    <button data-window="close" class="close" title="Fechar" aria-label="Fechar"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg></button>
+    <button data-window="close" class="close" title="Minimizar para a bandeja" aria-label="Minimizar para a bandeja"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg></button>
   </div>
   <div class="window-edges">
     <div data-edge="n"></div><div data-edge="e"></div><div data-edge="s"></div><div data-edge="w"></div>
@@ -54,23 +60,32 @@
 
   <div class="page">
   <main class="container">
-    <div id="banners"></div>
-    <div id="messages"></div>
-
+    <aside class="library-rail">
+      <h2>Categorias</h2>
+      <select id="compactCategory" class="input" aria-label="Categoria"></select>
+      <nav class="filter-group" id="filterGroup" aria-label="Categorias"></nav>
+      <label class="empty-toggle"><input id="showEmpty" type="checkbox">Mostrar vazias</label>
+    </aside>
+    <section class="library-body">
     <div class="toolbar">
-      <h2>Biblioteca</h2>
+      <div><h2>Biblioteca</h2><span id="countText" class="count-text"></span></div>
       <div class="toolbar-right">
-        <span id="countText" class="count-text"></span>
-        <button id="disableAllBtn" class="btn btn-ghost btn-xs" style="display:none" title="Nenhuma skin aparece na seleção e nenhum mod entra no jogo">Desabilitar todas</button>
-        <button id="mendAllBtn" class="btn btn-ghost btn-xs" title="Confere todos os mods com a versão atual do jogo e conserta o que der">Consertar todas</button>
+        <input class="input" id="librarySearch" type="search" placeholder="Buscar mod ou campeão" aria-label="Buscar mod ou campeão" />
         <button id="reloadBtn" class="btn btn-ghost btn-xs btn-icon" title="Atualizar a lista" aria-label="Atualizar a lista">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
       </div>
     </div>
 
+    <div id="banners"></div>
+    <div id="messages"></div>
     <div class="filters">
-      <div class="filter-group" id="filterGroup"></div>
+      <div id="statusFilters" class="filter-group" aria-label="Estado dos mods">
+        <button class="filter-btn active" data-status="all" aria-pressed="true">Todos</button>
+        <button class="filter-btn" data-status="enabled" aria-pressed="false">Habilitados</button>
+        <button class="filter-btn" data-status="disabled" aria-pressed="false">Desabilitados</button>
+        <button class="filter-btn" data-status="issues" aria-pressed="false">Com problemas</button>
+      </div>
       <div class="filter-group" id="layoutGroup" hidden>
         <button class="filter-btn" data-layout="champions" title="Mostrar por campeão" aria-label="Mostrar por campeão">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
@@ -79,10 +94,19 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         </button>
       </div>
+      <div id="viewButtons" class="filter-group" aria-label="Visualização">
+        <button class="filter-btn active" data-view="grid" title="Grade" aria-label="Grade" aria-pressed="true">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="2"/><rect x="12" y="2" width="6" height="6" rx="2"/><rect x="2" y="12" width="6" height="6" rx="2"/><rect x="12" y="12" width="6" height="6" rx="2"/></svg>
+        </button>
+        <button class="filter-btn" data-view="rows" title="Lista" aria-label="Lista" aria-pressed="false">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 4h1m4 0h11M2 10h1m4 0h11M2 16h1m4 0h11"/></svg>
+        </button>
+      </div>
     </div>
     <div class="filter-group" id="championGroup" hidden></div>
 
     <div id="content"></div>
+    </section>
   </main>
   </div>
 
@@ -102,6 +126,65 @@
     </div>
   </div>
 
+  <div id="accountOverlay" class="overlay">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="accountTitle" tabindex="-1">
+      <div class="modal-head"><h2 id="accountTitle">Perfil</h2></div>
+      <div class="field">
+        <strong id="accountName">Perfil local</strong>
+        <p class="hint" id="accountStatus">Seu acervo fica neste computador. O backup é opcional.</p>
+        <div class="input-row">
+          <button id="googleLogin" class="btn btn-outline">Entrar com Google</button>
+          <button id="twitchLogin" class="btn btn-outline">Entrar com Twitch</button>
+        </div>
+      </div>
+      <div class="field">
+        <strong>Backup no Google Drive</strong>
+        <p class="hint">Cada envio cria uma cópia de mods, capas e preferências visuais. As anteriores continuam no seu Drive. Até 510 MB por cópia.</p>
+        <div id="driveControls" hidden>
+          <label for="driveVersions">Cópias recentes</label>
+          <select id="driveVersions" class="input"></select>
+          <div class="input-row">
+            <button id="pushCloud" class="btn btn-primary">Criar backup</button>
+            <button id="pullCloud" class="btn btn-outline" disabled>Restaurar</button>
+          </div>
+        </div>
+        <button id="accountFolder" class="btn btn-ghost" hidden>Abrir pasta de configuração</button>
+      </div>
+      <p id="cloudNotice" role="status" class="hint"></p>
+      <div class="modal-actions">
+        <button id="unlinkAccount" class="btn btn-ghost" hidden>Sair da conta</button>
+        <button class="btn btn-primary" data-close>Voltar</button>
+      </div>
+    </section>
+  </div>
+  <div id="importOverlay" class="overlay">
+    <form id="sourceForm" class="modal" role="dialog" aria-modal="true" aria-labelledby="sourceTitle" tabindex="-1">
+      <div class="modal-head"><h2 id="sourceTitle">Adicionar skin</h2></div>
+      <button type="button" class="btn btn-outline" id="fromFiles">Escolher arquivos do computador</button>
+      <button type="button" class="btn btn-outline" id="fromFolder">Importar pasta de outro app</button>
+      <p>Selecione uma pasta com arquivos .fantome ou .modpkg. Os originais ficam no lugar.</p>
+      <div class="field">
+        <label for="sourceUrl">Link direto do mod</label>
+        <input id="sourceUrl" aria-describedby="sourceError" type="url" class="input" required placeholder="https://..." maxlength="8192" />
+        <p class="error" id="sourceError" role="alert"></p>
+        <p>RuneForge, Divine Skins, GitHub ou CDN do Discord. Até 256 MB. O Defender verifica o download antes da importação. A verificação não elimina todos os riscos.</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" data-close>Cancelar</button>
+        <button id="sourceSubmit" class="btn btn-primary">Baixar e verificar</button>
+      </div>
+    </form>
+  </div>
+  <div id="disableOverlay" class="overlay">
+    <section class="modal" role="alertdialog" aria-modal="true" aria-labelledby="disableTitle" aria-describedby="disableDescription" tabindex="-1">
+      <div class="modal-head"><h2 id="disableTitle">Desabilitar a biblioteca inteira?</h2></div>
+      <p id="disableDescription"></p>
+      <div class="modal-actions">
+        <button id="disableCancel" class="btn btn-outline" data-close>Cancelar</button>
+        <button id="disableConfirm" class="btn btn-primary">Desabilitar tudo</button>
+      </div>
+    </section>
+  </div>
   <!-- Delete Confirmation Dialog -->
   <div id="deleteOverlay" class="overlay">
     <div class="modal" role="dialog" aria-modal="true" aria-label="Remover mod" tabindex="-1">
@@ -146,6 +229,16 @@
       <div class="field">
         <label for="modCategory">Tipo</label>
         <select id="modCategory" class="input" style="cursor:pointer"></select>
+      </div>
+      <div class="field" id="coverPicker">
+        <label for="coverFile">Capa do mod</label>
+        <div class="input-row">
+          <canvas width="240" height="240" id="coverPreview" hidden></canvas>
+          <button type="button" class="btn btn-outline" data-source="runeforge">RuneForge</button>
+          <button type="button" class="btn btn-outline" data-source="divine">Divine Skins</button>
+        </div>
+        <p>Busque no Google Imagens pelo site escolhido. Salve a imagem e selecione o arquivo abaixo.</p>
+        <input type="file" id="coverFile" accept="image/png,image/jpeg,image/webp" />
       </div>
       <div class="field" id="modNotesField">
         <label>Avisos</label>
@@ -196,8 +289,9 @@
         <div class="mode-list"><label><input id="reduceTextures" type="checkbox" /> Diminuir a qualidade das texturas quando um mod não couber</label></div>
       </div>
       <div class="field">
-        <label>Ao fechar <span class="tip" title="Marcado: o LoL fica com os arquivos originais sempre que o SkinLabs está fechado. Deixe o SkinLabs aberto enquanto joga.&#10;Desmarcado: os mods ficam no jogo até você desligá-los.">?</span></label>
-        <div class="mode-list"><label><input id="stopOnClose" type="checkbox" /> Tirar os mods do jogo ao fechar o SkinLabs</label></div>
+        <label>Inicialização e bandeja</label>
+        <p class="hint">Os mods ligam ao abrir o app. O X mantém o SkinLabs na bandeja do Windows. Para encerrar, clique com o botão direito no ícone e escolha Sair.</p>
+        <div class="mode-list"><label><input id="stopOnClose" type="checkbox" /> Tirar os mods do jogo ao sair do SkinLabs</label></div>
       </div>
       <div class="field">
         <label>Seleção de campeões <span class="tip" title="Vale para o carrossel de skins oficiais, a partir da próxima seleção.">?</span></label>
@@ -229,6 +323,20 @@
 
   <div id="toast" class="toast" role="status"></div>
 
+  <dialog id="risk" aria-labelledby="riskTitle" aria-describedby="riskInfo">
+    <form id="riskForm">
+      <div class="risk-brand"><svg width="22" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3.5 5v6c0 5 4.3 9 8.5 11 4.2-2 8.5-6 8.5-11V5Z"/><path d="M12 7v5m0 4h.01"/></svg>SkinLabs</div>
+      <h2 id="riskTitle">Antes de continuar</h2>
+      <div id="riskInfo">
+        <p>O SkinLabs é um projeto independente da comunidade, sem vínculo com a Riot Games.</p>
+        <p>Os Termos de Serviço da Riot proíbem mods não autorizados. Usar skins personalizadas com o SkinLabs pode resultar em <strong>suspensão ou banimento permanente da sua conta.</strong></p>
+      </div>
+      <label><input id="riskCheck" type="checkbox" required autocomplete="off" />Li e entendi o aviso. Aceito usar o SkinLabs por minha conta e risco.</label>
+      <div id="riskError" role="alert"></div>
+      <footer><button type="button" class="btn btn-outline" data-window="quit">Sair</button>
+        <button id="riskAccept" class="btn btn-primary" disabled>Aceitar e continuar</button></footer>
+    </form>
+  </dialog>
   <script src="/app.js"></script>
 </body>
 </html>

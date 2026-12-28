@@ -2,6 +2,7 @@
 
 mod session_end;
 mod single_instance;
+mod tray;
 mod win32;
 mod window;
 

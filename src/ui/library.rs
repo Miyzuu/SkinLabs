@@ -241,6 +241,20 @@ pub(super) fn edit_mod(app: &SharedApp, edit: &Value) -> Result<()> {
         }
         m.category = category.to_string();
     }
+    if let Some(cover) = edit.get("cover") {
+        let pixels: Vec<u8> = serde_json::from_value(cover.clone())?;
+        if pixels.len() != 240 * 240 * 4 {
+            bail!("Capa inválida.");
+        }
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 240, 240);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(&pixels)?;
+        let file = format!("cover-{:016x}.png", xxhash_rust::xxh64::xxh64(id.as_bytes(), 0));
+        crate::files::write_atomic(&app.thumbs_dir().join(&file), &png)?;
+        m.thumb_file = Some(file);
+    }
     let before = std::mem::replace(&mut mods[at], m);
     if let Err(e) = app.save_library(&mods) {
         mods[at] = before;

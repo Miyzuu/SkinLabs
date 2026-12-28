@@ -25,6 +25,7 @@ enum Control {
     /// Maximize, or restore a maximized window.
     Maximize,
     Close,
+    Quit,
     /// The mouse went down on the title bar: move until it goes up.
     Move,
     /// The mouse went down on an edge: resize until it goes up.
@@ -39,6 +40,7 @@ impl Control {
             "minimize" => Control::Minimize,
             "maximize" => Control::Maximize,
             "close" => Control::Close,
+            "quit" => Control::Quit,
             "move" => Control::Move,
             _ => Control::Resize(match message.strip_prefix("resize:")? {
                 "n" => North,
@@ -56,6 +58,7 @@ impl Control {
 }
 
 enum UserEvent {
+    Quit,
     DragState(bool),
     DropPaths(Vec<String>),
     Control(Control),
@@ -63,9 +66,9 @@ enum UserEvent {
     Stopped(Stopped),
 }
 
-/// Decode the embedded 64x64 pixel-art Magnolia PNG into a native Windows window/taskbar icon.
+/// Decode the embedded MyLabs PNG into a native Windows window/taskbar icon.
 fn build_app_icon() -> Option<Icon> {
-    const LOGO_64: &[u8] = include_bytes!("../assets/magnolia-64.png");
+    const LOGO_64: &[u8] = include_bytes!("../assets/mylabs-64.png");
     let mut decoder = png::Decoder::new(std::io::Cursor::new(LOGO_64));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
@@ -90,7 +93,7 @@ pub fn run(app: App) -> ! {
         .with_title("SkinLabs")
         .with_inner_size(LogicalSize::new(1140.0, 780.0))
         .with_min_inner_size(LogicalSize::new(720.0, 520.0))
-        .with_theme(Some(Theme::Light))
+        .with_theme(Some(Theme::Dark))
         .with_decorations(false)
         .with_undecorated_shadow(true)
         .with_window_classname(WINDOW_CLASS);
@@ -99,10 +102,15 @@ pub fn run(app: App) -> ! {
     }
     let window = wb.build(&event_loop).expect("failed to create app window");
     let handle = window.hwnd();
+    crate::win32::style_frame(handle);
     session_end::watch(handle, app.clone());
 
     let proxy_ipc = proxy.clone();
     let proxy_close = proxy.clone();
+    let tray_proxy = proxy.clone();
+    let tray = crate::tray::install(handle, move || {
+        let _ = tray_proxy.send_event(UserEvent::Quit);
+    });
     let webview = WebViewBuilder::new()
         .with_url(&app.url)
         .with_ipc_handler(move |message| {
@@ -129,7 +137,6 @@ pub fn run(app: App) -> ! {
         .build(&window)
         .expect("failed to initialize Windows WebView2");
 
-    let mut maximized = false;
     // The window was closed and the patcher is being stopped.
     let mut closing = false;
     // It could not be: the next time, the app closes all the same.
@@ -141,7 +148,13 @@ pub fn run(app: App) -> ! {
         };
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. }
-            | Event::UserEvent(UserEvent::Control(Control::Close)) => {
+            | Event::UserEvent(UserEvent::Control(Control::Close))
+                if !failed && !closing && app.accepted() && tray.available() =>
+            {
+                show(handle, SW_HIDE);
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. }
+            | Event::UserEvent(UserEvent::Control(Control::Close | Control::Quit) | UserEvent::Quit) => {
                 if failed || !app.has_to_stop() {
                     *control_flow = ControlFlow::Exit;
                     return;
@@ -170,21 +183,20 @@ pub fn run(app: App) -> ! {
                     Stopped::Yes => *control_flow = ControlFlow::Exit,
                     // Started again and closed again.
                     Stopped::Cancelled => {
-                        let _ = proxy_close.send_event(UserEvent::Control(Control::Close));
+                        let _ = proxy_close.send_event(UserEvent::Quit);
                     }
                 }
             }
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
-                if window.is_maximized() != maximized {
-                    maximized = !maximized;
-                    tell_maximized(maximized);
-                }
+                tell_maximized(window.is_maximized());
             }
             Event::UserEvent(UserEvent::Control(control)) => match control {
-                Control::Ready => tell_maximized(maximized),
+                Control::Ready => {
+                    tell_maximized(window.is_maximized());
+                }
                 Control::Minimize => window.set_minimized(true),
                 Control::Maximize => window.set_maximized(!window.is_maximized()),
-                Control::Close => {} // above
+                Control::Close | Control::Quit => {} // above
                 Control::Move => {
                     let _ = window.drag_window();
                 }
@@ -203,6 +215,7 @@ pub fn run(app: App) -> ! {
                 }
             }
             Event::LoopDestroyed => {
+                tray.remove();
                 log::info("closed");
                 app.run_setup();
             }
@@ -220,16 +233,19 @@ mod tests {
     fn the_page_and_the_window_agree() {
         let page = include_str!("ui/page/index.html");
         let sent = |element: &str| -> Vec<&str> {
-            page.split(&format!("<{element}=\"")).skip(1).filter_map(|s| s.split('"').next()).collect()
+            page.split(&format!(" {element}=\"")).skip(1).filter_map(|s| s.split('"').next()).collect()
         };
-        let buttons: Vec<_> = sent("button data-window").into_iter().map(Control::parse).collect();
-        assert_eq!(buttons, [Some(Control::Minimize), Some(Control::Maximize), Some(Control::Close)]);
-        let edges = sent("div data-edge");
+        let buttons: Vec<_> = sent("data-window").into_iter().map(Control::parse).collect();
+        assert_eq!(
+            buttons,
+            [Control::Quit, Control::Minimize, Control::Maximize, Control::Close, Control::Quit].map(Some)
+        );
+        let edges = sent("data-edge");
         assert_eq!(edges.len(), 8);
         for edge in edges {
             assert!(matches!(Control::parse(&format!("resize:{edge}")), Some(Control::Resize(_))), "{edge}");
         }
         assert_eq!(["ready", "move"].map(Control::parse), [Some(Control::Ready), Some(Control::Move)]);
-        assert_eq!(["", "resize:", "resize:x", "quit"].map(Control::parse), [None; 4]);
+        assert_eq!(["", "resize:", "resize:x", "unknown"].map(Control::parse), [None; 4]);
     }
 }

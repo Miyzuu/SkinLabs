@@ -41,7 +41,7 @@ pub(super) struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { dark: false, skin_list: false, hide_locked: true }
+        Look { dark: true, skin_list: false, hide_locked: true }
     }
 }
 

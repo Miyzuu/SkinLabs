@@ -9,6 +9,7 @@ const TRASH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 
 let state = null;
 let activeFilter = 'all';
+let statusFilter = 'all';
 let activeChampion = null; // the one chosen in Champion Skin ('': the mods without a champion)
 let championsScroll = 0; // where the list of champions was left
 let localProblems = []; // { text, details } of what this page asked for
@@ -281,17 +282,42 @@ function render() {
   const filterGroup = document.getElementById('filterGroup');
   if (!filterGroup.children.length) {
     filterGroup.innerHTML = [{ key: 'all' }, ...categories()]
-      .map(c => `<button class="filter-btn${c.key === activeFilter ? ' active' : ''}" data-cat="${esc(c.key)}">${esc(c.key === 'all' ? 'Todos' : catLabel(c.key))}</button>`).join('');
+      .map(c => `<button class="filter-btn" data-cat="${esc(c.key)}">${esc(c.key === 'all' ? 'Todos os mods' : catLabel(c.key))}<span></span></button>`).join('');
+  }
+  const showEmpty = document.getElementById('showEmpty').checked;
+  const compact = document.getElementById('compactCategory');
+  const options = [];
+  for (const button of filterGroup.children) {
+    const key = button.dataset.cat;
+    button.classList.toggle('active', key === activeFilter);
+    button.setAttribute('aria-pressed', String(key === activeFilter));
+    const count = key === 'all' ? mods.length : mods.filter(m => m.category === key).length;
+    button.querySelector('span').textContent = count;
+    button.hidden = !showEmpty && !count && key !== 'all' && key !== activeFilter;
+    if (!button.hidden) options.push(`<option value="${esc(key)}">${esc(button.firstChild.textContent)} (${count})</option>`);
+  }
+  const menu = options.join('');
+  if (compact.dataset.menu !== menu) {
+    compact.innerHTML = menu;
+    compact.dataset.menu = menu;
   }
 
-  const inCategory = activeFilter === 'all' ? mods : mods.filter(m => m.category === activeFilter);
+  compact.value = activeFilter;
+  const search = document.getElementById('librarySearch').value.trim().toLowerCase();
+  const inCategory = mods.filter(m => (activeFilter === 'all' || m.category === activeFilter)
+    && (statusFilter === 'all' || (statusFilter === 'issues'
+      ? m.refused || (m.outdated && !m.outdated.repaired) || m.warnings?.length
+      : isOn(m) === (statusFilter === 'enabled')))
+    && [m.name, m.author, m.champion].some(value => (value || '').toLowerCase().includes(search)));
   const champions = activeFilter === 'skin' ? byChampion(inCategory) : new Map();
   if (!champions.has(activeChampion)) activeChampion = null;
   renderChampionBar(champions);
+  document.getElementById('viewButtons').hidden = isGrouped(champions) && !asList() && activeChampion === null;
   const shown = champions.get(activeChampion) || inCategory;
-  document.getElementById('countText').textContent =
-    (state.patcher_active && state.settings.stop_on_close ? 'Deixe o SkinLabs aberto enquanto joga · ' : '')
-    + `${shown.filter(isOn).length} de ${shown.length} habilitados`;
+  const available = mods.filter(m => m.is_skin && m.available).length;
+  const count = document.getElementById('countText');
+  count.textContent = `${state.active_count || 0} no jogo · ${available} na seleção · ${shown.length} de ${mods.length} visíveis`;
+  count.title = state.patcher_active && state.settings.stop_on_close ? 'Deixe o SkinLabs aberto enquanto joga' : '';
   renderContent(shown, champions);
 }
 
@@ -315,18 +341,17 @@ function renderPatcher(mods) {
     patcherText.textContent = pt(state.job.step || 'Syncing…');
   } else if (patcherOn) {
     patcherBtn.className = 'btn btn-patcher-on';
-    patcherText.textContent = activeCount > 0 ? `Mods ligados (${activeCount})` : 'Mods ligados';
+    patcherText.textContent = `Aplicados ao jogo (${activeCount})`;
     patcherBtn.title = 'Clique para tirar os mods e devolver os arquivos originais';
   } else {
-    patcherBtn.className = 'btn btn-primary';
+    patcherBtn.className = 'btn btn-outline';
     patcherText.textContent = 'Ligar mods';
     patcherBtn.title = 'Coloca no jogo as skins escolhidas e os outros mods habilitados';
   }
 
   document.getElementById('mendAllBtn').disabled = !mods.length || state.league_running || !!state.client.checking;
   const disableAllBtn = document.getElementById('disableAllBtn');
-  disableAllBtn.style.display = totalEnabled > 0 ? 'inline-flex' : 'none';
-  disableAllBtn.disabled = localImporting || (patcherOn && state.league_running);
+  disableAllBtn.disabled = !totalEnabled || jobRunning || localImporting || (patcherOn && state.league_running);
 }
 
 // Write what the element `id` shows, when it changes.
@@ -391,8 +416,12 @@ function renderMessages() {
   const said = [...new Set([state.patch_notice, ...(state.job?.notices || []), ...(state.job?.warnings || [])])]
     .filter(w => w && !dismissed.has(w));
   if (said.length) {
-    const items = said.slice(0, 4).map(w => `<p>${esc(pt(w))}</p>`).join('');
-    const more = said.length > 4 ? `<p>… e mais ${said.length - 4}</p>` : '';
+    const catalog = said.filter(w => /^Container (?:check details|.*not usable)/i.test(w));
+    const other = said.filter(w => !catalog.includes(w));
+    const items = other.slice(0, 4).map(w => `<p>${esc(pt(w))}</p>`).join('') + (catalog.length
+      ? `<details><summary>Alguns arquivos do catálogo são incompatíveis com a versão do jogo. Ver detalhes</summary>${catalog.map(w => `<p>${esc(w)}</p>`).join('')}</details>`
+      : '');
+    const more = other.length > 4 ? `<p>… e mais ${other.length - 4}</p>` : '';
     messages.push(`<div class="banner banner-warn"><div>${items}${more}</div><button class="btn btn-ghost btn-xs" onclick="dismiss('notes')">Fechar</button></div>`);
   }
   put('messages', messages);
@@ -460,8 +489,8 @@ function renderContent(shown, champions) {
   if (shown.length === 0) {
     show(`none in ${activeFilter}`, () => `
       <div class="empty">
-        <h3>Nada em ${esc(catLabel(activeFilter))}</h3>
-        <p>O tipo de um mod se escolhe na engrenagem do cartão dele.</p>
+        <h3>Nenhum mod encontrado</h3>
+        <p>Experimente outro filtro ou termo de busca.</p>
       </div>`);
     return;
   }
@@ -489,7 +518,11 @@ function updateCard(m) {
   const sw = card.querySelector('.switch');
   if (sw) sw.setAttribute('aria-checked', String(isOn(m)));
   const use = card.querySelector('.card-use');
-  if (use) use.outerHTML = useButton(m);
+  if (use && (use.disabled === !!m.available || use.getAttribute('aria-pressed') !== String(!!m.enabled) || use.dataset.applied !== String(!!m.applied))) {
+    const focused = document.activeElement === use;
+    use.outerHTML = useButton(m);
+    if (focused) card.querySelector('.card-use').focus({preventScroll:true});
+  }
   const dot = card.querySelector('.live-dot');
   if (dot) dot.style.display = m.applied ? '' : 'none';
   // Rebuilt only when its content changes (keeps an open popover open).
@@ -557,7 +590,7 @@ function renderChampion(c, itsMods) {
 // Put a skin on its champion without the champion select, or take it off.
 function useButton(m) {
   const title = m.enabled ? 'Voltar à skin oficial' : 'Usar esta skin já, sem passar pela seleção de campeões';
-  return `<button class="btn btn-xs card-use ${m.enabled ? 'btn-primary' : 'btn-outline'}" title="${title}" aria-pressed="${!!m.enabled}" ${m.available ? '' : 'disabled'} onclick="useSkin('${esc(m.id)}')">${m.enabled ? 'Em uso' : 'Usar'}</button>`;
+  return `<button class="btn btn-xs card-use ${m.enabled ? 'btn-primary' : 'btn-outline'}" title="${title}" data-applied="${!!m.applied}" aria-pressed="${!!m.enabled}" ${m.available ? '' : 'disabled'} onclick="useSkin('${esc(m.id)}')">${m.enabled ? (m.applied ? 'Em uso' : 'Selecionada') : 'Aplicar agora'}</button>`;
 }
 
 function renderCard(m) {
@@ -589,7 +622,7 @@ function renderCard(m) {
         </div>
         <button class="btn btn-ghost btn-icon card-gear" title="Ajustes, conserto e versão nova" aria-label="Ajustes de ${esc(m.name)}" onclick="openModSettings('${esc(m.id)}')">${GEAR_SVG}</button>
         ${m.is_skin ? useButton(m) : ''}
-        <button class="switch" role="switch" aria-checked="${isOn(m)}" title="${m.is_skin ? 'Aparece na seleção de campeões' : 'Entra no jogo'}" aria-label="Habilitar ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
+        <button class="switch" role="switch" aria-checked="${isOn(m)}" title="${m.is_skin ? 'Mostrar na seleção de campeões' : 'Entra no jogo'}" aria-label="${m.is_skin ? 'Mostrar na seleção' : 'Habilitar'} ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
           <span class="switch-thumb"></span>
         </button>
       </div>
@@ -615,7 +648,7 @@ document.getElementById('banners').addEventListener('click', async (e) => {
     const done = await act('/api/update');
     updating = false;
     render();
-    if (done) window.ipc?.postMessage('close');
+    if (done) window.ipc?.postMessage('quit');
   }
 });
 window.dismiss = (which) => {
@@ -658,11 +691,43 @@ window.replaceEarlier = async (old, id, button) => {
 };
 
 // Settings of one mod: name and category.
+const cover = document.getElementById('coverPreview');
+const coverFile = document.getElementById('coverFile');
+document.querySelectorAll('#coverPicker [data-source]').forEach(button => {
+  button.onclick = async () => {
+    try {
+      await api('POST', '/api/find-cover', { source: button.dataset.source, name: document.getElementById('modName').value });
+    } catch (e) { document.getElementById('modError').textContent = e.message; }
+  };
+});
+coverFile.onchange = async () => {
+  const file = coverFile.files[0];
+  cover.hidden = true;
+  const error = document.getElementById('modError');
+  error.textContent = '';
+  if (!file) return;
+  try {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) throw Error();
+    const bitmap = await createImageBitmap(file);
+    if (coverFile.files[0] !== file) { bitmap.close(); return; }
+    const size = Math.min(bitmap.width, bitmap.height);
+    const ctx = cover.getContext('2d');
+    ctx.clearRect(0, 0, 240, 240);
+    ctx.drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, 240, 240);
+    bitmap.close();
+    cover.hidden = false;
+  } catch {
+    coverFile.value = '';
+    error.textContent = 'Escolha uma imagem PNG, JPEG ou WebP de até 10 MB.';
+  }
+};
 let editTarget = null;
 window.openModSettings = (id) => {
   const m = findMod(id);
   if (!m) return;
   editTarget = m;
+  coverFile.value = '';
+  cover.hidden = true;
   document.getElementById('modName').value = m.name;
   document.getElementById('modCategory').innerHTML = categoryOptions(m.category);
   const notes = modNotes(m);
@@ -673,7 +738,12 @@ window.openModSettings = (id) => {
 document.getElementById('modForm').onsubmit = async (e) => {
   e.preventDefault();
   const body = { id: editTarget.id, name: document.getElementById('modName').value, category: document.getElementById('modCategory').value };
-  if (await act('/api/mod', body, 'modError')) closeDialog();
+  if (coverFile.files.length && cover.hidden) return;
+  if (!cover.hidden) body.cover = Array.from(cover.getContext('2d').getImageData(0, 0, 240, 240).data);
+  if (await act('/api/mod', body, 'modError')) {
+    closeDialog();
+    if (body.cover) { renderedGridKey = ''; render(); }
+  }
 };
 
 window.toggleMod = async (id) => {
@@ -719,27 +789,61 @@ document.getElementById('modNewer').onclick = async () => {
   if (await act('/api/find-newer', { id: editTarget.id }, 'modError')) closeDialog();
 };
 
-async function importPaths(paths) {
-  if (localImporting || !paths?.length) return;
+async function importPaths(paths, source = 'paths', url) {
+  if (localImporting || (source === 'paths' && !paths?.length)) return;
+  document.querySelector('#busyOverlay .busy-title').textContent = source === 'link' ? 'Baixando e verificando com o Defender…' : 'Adicionando…';
   localImporting = true;
   localProblems = [];
   render();
   let imported = { new: [], already: [], problems: [] };
   try {
-    imported = (await ask('/api/import-paths', { paths })).imported;
+    imported = (await ask('/api/import-' + source, { paths, url })).imported;
   } catch (e) {
     imported.problems.push({ text: e.message, details: '' });
   }
   localImporting = false;
+  if (source === 'link' && imported.problems.length) {
+    render();
+    openDialog('importOverlay', sourceUrl);
+    sourceUrl.setAttribute('aria-invalid', 'true');
+    sourceError.textContent = imported.problems.map(p => pt(p.text)).join(' ');
+    sourceSubmit.textContent = 'Tentar novamente';
+    return;
+  }
   localProblems = imported.problems;
   render();
   const n = imported.already.length;
+  if (imported.new.length) toast(`${imported.new.length} mod(s) adicionado(s) à biblioteca.`);
   if (n === 1) toast(`Você já tem "${imported.already[0]}".`);
   if (n > 1) toast(`Você já tem ${n} destes mods.`);
   askCategories(imported.new);
 }
 
-window.triggerImport = async () => {
+const sourceUrl = document.getElementById('sourceUrl');
+const sourceError = document.getElementById('sourceError');
+const sourceSubmit = document.getElementById('sourceSubmit');
+function clearSourceError() {
+  sourceUrl.removeAttribute('aria-invalid');
+  sourceError.textContent = '';
+  sourceSubmit.textContent = 'Baixar e verificar';
+}
+sourceUrl.oninput = clearSourceError;
+window.triggerImport = () => {
+  clearSourceError();
+  document.getElementById('sourceForm').reset();
+  openDialog('importOverlay');
+};
+document.getElementById('sourceForm').onsubmit = e => {
+  e.preventDefault();
+  closeDialog();
+  importPaths([], 'link', sourceUrl.value);
+};
+document.getElementById('fromFolder').onclick = () => {
+  closeDialog();
+  importPaths([], 'folder');
+};
+document.getElementById('fromFiles').onclick = async () => {
+  closeDialog();
   if (localPicking || localImporting) return;
   localPicking = true;
   try {
@@ -764,21 +868,122 @@ document.getElementById('delConfirm').onclick = () => {
 };
 
 // Buttons
+const profileMenu = document.getElementById('profileMenu');
+profileMenu.addEventListener('click', e => {
+  if (e.target.closest('button')) profileMenu.hidePopover();
+}, true);
+const cloudNotice = document.getElementById('cloudNotice');
+const profile = id => document.getElementById(id);
+let transferring = false;
+let twitchTimer;
+async function showAccount(account) {
+  profile('accountName').textContent = [account.twitch && '@' + account.twitch, account.email].filter(Boolean).join(' · ') || 'Perfil local';
+  profile('accountStatus').textContent = account.email ? 'Drive conectado nesta sessão. Só enviamos arquivos quando você pedir.'
+    : account.twitch ? 'Conecte o Google para usar seu Drive.' : 'Seu acervo fica neste computador. O backup é opcional.';
+  profile('googleLogin').hidden = !!account.email;
+  profile('googleLogin').textContent = account.twitch ? 'Conectar Google Drive' : 'Entrar com Google';
+  profile('twitchLogin').hidden = !!account.twitch;
+  profile('unlinkAccount').hidden = !account.email && !account.twitch;
+  profile('driveControls').hidden = !account.email;
+  profile('accountFolder').hidden = account.googleReady && account.twitchReady;
+  const versions = profile('driveVersions');
+  versions.replaceChildren();
+  profile('pullCloud').disabled = true;
+  if (!account.email) return;
+  const {files} = await api('POST', '/api/cloud', {action:'list'});
+  for (const f of files) versions.add(new Option(new Date(f.createdTime).toLocaleString('pt-BR') + ' · ' + (Number(f.size)/1048576).toFixed(1) + ' MB', f.id));
+  if (!files.length) versions.add(new Option('Nenhuma cópia disponível', ''));
+  profile('pullCloud').disabled = !files.length;
+}
+async function accountAction(action) {
+  if (transferring) return;
+  if (action === 'pull' && state?.patcher_active) {
+    cloudNotice.textContent = 'Desligue os mods antes de restaurar a biblioteca.';
+    return;
+  }
+  if (action === 'push' && !confirm('Criar uma nova cópia da biblioteca no Google Drive desta conta?')) return;
+  if (action === 'pull' && !confirm('Adicionar os mods desta cópia e aplicar as capas e preferências salvas? Os outros mods locais serão mantidos.')) return;
+  transferring = true;
+  clearTimeout(twitchTimer);
+  if (action !== 'poll') cloudNotice.textContent = ({google:'Autorize no navegador e volte ao SkinLabs.', push:'Enviando a biblioteca…', pull:'Baixando e verificando os arquivos…'})[action] || '';
+  const schedule = () => { twitchTimer = setTimeout(() => { if (dialog === profile('accountOverlay')) accountAction('poll'); }, 5100); };
+  try {
+    let result = await api('POST', '/api/cloud', {action, id:profile('driveVersions').value});
+    if (result.device || result.pending) {
+      if (result.device) cloudNotice.textContent = 'Digite ' + result.device + ' em twitch.tv/activate e autorize a entrada.';
+      schedule();
+      return;
+    }
+    cloudNotice.textContent = '';
+    if (result.done) {
+      if (action === 'pull') {
+        renderedGridKey = '';
+        await refresh();
+        showTheme(state.settings.look.dark);
+      }
+      result = await api('POST','/api/cloud',{action:'status'});
+      cloudNotice.textContent = action === 'push' ? 'Backup verificado no Google Drive.' : action === 'pull' ? 'Biblioteca restaurada. Confira os mods antes de ligar.' : 'Twitch conectada.';
+    }
+    await showAccount(result);
+  } catch (err) {
+    cloudNotice.textContent = err.message;
+  } finally { transferring = false; }
+}
+profile('accountBtn').onclick = () => {
+  openDialog('accountOverlay');
+  accountAction('status');
+};
+for (const [id, action] of Object.entries({ googleLogin:'google', twitchLogin:'twitch', accountFolder:'folder', unlinkAccount:'unlink', pushCloud:'push', pullCloud:'pull' })) {
+  profile(id).onclick = () => accountAction(action);
+}
 document.getElementById('importBtn').onclick = window.triggerImport;
+document.getElementById('librarySearch').oninput = () => { activeChampion = null; render(); };
 document.getElementById('reloadBtn').onclick = refresh;
 document.getElementById('folderBtn').onclick = () => api('POST', '/api/open-folder').catch(() => {});
-document.getElementById('disableAllBtn').onclick = () => act('/api/disable-all');
+document.getElementById('disableAllBtn').onclick = () => {
+  const total = state.mods.filter(isOn).length;
+  document.getElementById('disableDescription').textContent =
+    `${total} de ${state.mods.length} itens serão desabilitados, inclusive os que estão fora do filtro. As skins sairão da seleção. Os arquivos serão mantidos.`;
+  openDialog('disableOverlay', document.getElementById('disableCancel'));
+};
+document.getElementById('disableConfirm').onclick = () => {
+  closeDialog();
+  if (!document.getElementById('disableAllBtn').disabled) act('/api/disable-all');
+};
 document.getElementById('patcherBtn').onclick = () => {
   if (state) act(state.patcher_active ? '/api/patcher/stop' : '/api/patcher/start');
 };
 
 // Category filters
+for (const id of ['statusFilters', 'viewButtons']) {
+  const group = document.getElementById(id);
+  group.onclick = e => {
+    const choice = e.target.closest('button');
+    if (!choice) return;
+    for (const item of group.children) {
+      item.classList.toggle('active', item === choice);
+      item.setAttribute('aria-pressed', String(item === choice));
+    }
+    if (choice.dataset.view) {
+      document.getElementById('content').classList.toggle('rows', choice.dataset.view === 'rows');
+    } else {
+      statusFilter = choice.dataset.status;
+      activeChampion = null;
+      render();
+    }
+  };
+}
+document.getElementById('showEmpty').onchange = render;
+document.getElementById('compactCategory').onchange = e => {
+  activeFilter = e.target.value;
+  activeChampion = null;
+  render();
+};
 document.getElementById('filterGroup').onclick = (e) => {
   const btn = e.target.closest('.filter-btn');
   if (!btn) return;
   activeFilter = btn.dataset.cat;
   activeChampion = null;
-  document.querySelectorAll('#filterGroup .filter-btn').forEach(b => b.classList.toggle('active', b === btn));
   render();
 };
 document.getElementById('championGroup').onclick = (e) => {
@@ -877,6 +1082,29 @@ window.magnolia.dropped = (paths) => {
   document.getElementById('dragOverlay').classList.remove('open');
   importPaths(paths);
 };
+
+if (document.documentElement.dataset.riskPending === 'true') {
+  const risk = document.getElementById('risk');
+  const check = document.getElementById('riskCheck');
+  const accept = document.getElementById('riskAccept');
+  check.checked = false;
+  risk.oncancel = e => e.preventDefault();
+  check.onchange = () => { accept.disabled = !check.checked; };
+  document.getElementById('riskForm').onsubmit = async e => {
+    e.preventDefault();
+    if (!check.checked || accept.disabled) return;
+    check.disabled = accept.disabled = true;
+    try {
+      await api('POST', '/api/consent', { accepted: true });
+      risk.close();
+      refresh();
+    } catch (error) {
+      document.getElementById('riskError').textContent = error.message;
+      check.disabled = accept.disabled = false;
+    }
+  };
+  risk.showModal();
+}
 
 // League may have started or ended meanwhile.
 window.addEventListener('focus', refresh);

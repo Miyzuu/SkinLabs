@@ -136,22 +136,82 @@ fn test_app(name: &str) -> (SharedApp, PathBuf) {
     (app, dir)
 }
 
+#[test]
+fn consent_blocks_actions_before_acceptance() {
+    let (app, dir) = test_app("consent");
+    let app = Arc::new(app);
+    let marker = dir.join("consent.txt");
+    fs::write(&marker, "outdated").unwrap();
+    let consent = Consent::new(&app, "", false);
+    for (path, payload) in [
+        ("/api/look", serde_json::json!({"dark": false})),
+        ("/api/consent", serde_json::json!({"accepted": false})),
+        ("/api/consent", serde_json::json!({"accepted": "yes"})),
+    ] {
+        let req = Request { method: "POST".into(), path: path.into(), body: payload.to_string().into_bytes() };
+        super::routes::answer(&app, &req, &consent);
+    }
+    assert!(app.settings.lock().unwrap().look.dark);
+    assert_eq!(fs::read_to_string(marker).unwrap(), "outdated");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn custom_cover_is_validated_and_saved() {
+    let (app, dir) = test_app("cover");
+    app.mods.lock().unwrap().push(library_mod("briar", Path::new("briar.fantome"), false));
+    assert!(edit_mod(&app, &serde_json::json!({"id": "briar", "cover": [0]})).is_err());
+    let edit = serde_json::json!({"id": "briar", "cover": vec![128u8; 240 * 240 * 4]});
+    assert!(edit.to_string().len() < 1024 * 1024);
+    edit_mod(&app, &edit).unwrap();
+    let (mime, image) = super::preview::thumbnail(&app, "briar").unwrap();
+    assert_eq!(mime, "image/png");
+    assert!(image.starts_with(b"\x89PNG"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "uses a local sample and Microsoft Defender"]
+fn cloud_roundtrip_keeps_covers_and_preferences_private() {
+    let (source, dir) = test_app("cloud-source");
+    let (dest, target) = test_app("cloud-target");
+    let sample = PathBuf::from(std::env::var_os("SKINLABS_SAMPLE").unwrap());
+    let Imported::New(item) = import_mod(&source, &sample).unwrap() else { panic!() };
+    change_look(&source, &serde_json::json!({"skin_list": true}));
+    edit_mod(&source, &serde_json::json!({"id":item.id,"name":"Teste","cover":vec![128u8;240*240*4]})).unwrap();
+    let path = dir.join("backup.zip");
+    super::cloud::pack(&source, fs::File::create(&path).unwrap()).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("mod_path"));
+    let dest = Arc::new(dest);
+    super::cloud::restore(&dest, fs::File::open(&path).unwrap(), &target).unwrap();
+    let id = dest.mods.lock().unwrap()[0].id.clone();
+    assert_eq!(dest.mods.lock().unwrap()[0].name, "Teste");
+    assert!(dest.settings.lock().unwrap().look.skin_list);
+    assert_eq!(super::preview::thumbnail(&dest, &id), super::preview::thumbnail(&source, &item.id));
+    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(target).unwrap();
+}
+
 /// The look of the page is saved, one choice at a time, and changes nothing else.
 #[test]
 fn look_is_saved() {
     let (app, dir) = test_app("look");
     let read = |json: &str| serde_json::from_str::<UiSettings>(json).unwrap().look;
     let old = read(r#"{"game_dir":"C:/x","locale":"fr_FR"}"#);
-    assert!(!old.dark && !old.skin_list, "settings of older versions");
+    assert!(old.dark && !old.skin_list, "settings of older versions");
     assert!(read(r#"{"game_dir":"C:/x","locale":"fr_FR","look":{"dark":true}}"#).dark);
 
     *app.patcher_active.lock().unwrap() = true;
     change_look(&app, &serde_json::json!({"skin_list": true}));
-    change_look(&app, &serde_json::json!({"dark": true}));
+    change_look(&app, &serde_json::json!({"dark": false}));
     change_look(&app, &serde_json::json!({"dark": "no"}));
-    assert_eq!(page_state(&app)["settings"]["look"], serde_json::json!({"dark": true, "skin_list": true}));
+    assert_eq!(
+        page_state(&app)["settings"]["look"],
+        serde_json::json!({"dark": false, "skin_list": true, "hide_locked": true})
+    );
     let saved = read(&fs::read_to_string(dir.join("ui_settings.json")).unwrap());
-    assert!(saved.dark && saved.skin_list);
+    assert!(!saved.dark && saved.skin_list && saved.hide_locked);
     assert!(!*app.sync_pending.lock().unwrap());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -305,7 +365,7 @@ fn state_lists_modes_and_hides_mode_warnings_without_applied_mods() {
     edit(serde_json::json!({"id": "a", "name": " My mod ", "category": "loading_screen"})).unwrap();
     // All or none: a bad value changes nothing.
     for bad in [
-        serde_json::json!({"id": "a", "name": "x", "category": "hud"}),
+        serde_json::json!({"id": "a", "name": "x", "category": "invalid_category"}),
         serde_json::json!({"id": "a", "name": "  "}),
         serde_json::json!({"id": "gone", "name": "x"}),
     ] {
@@ -1155,7 +1215,7 @@ fn one_custom_skin_for_each_champion() {
     finished(&app);
     assert!(on() == ["m"] && !s.shows("b") && s.shows("m"));
     assert!(offer(&app, "b", true).is_ok() && on() == ["m"]);
-    choose(Some("b"));
+    choose(Some("b")).0.unwrap();
     let (done, job) = choose(None);
     assert!(done.is_ok() && on() == ["m"] && !s.shows("b") && s.shows("m"), "{done:?} {job:?}");
     // Stopped after a match with corrupt files: only the user starts it again.

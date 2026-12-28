@@ -26,7 +26,7 @@ use std::thread;
 pub(super) const INDEX_HTML: &str = include_str!("page/index.html");
 const STYLE_CSS: &str = include_str!("page/style.css");
 pub(super) const APP_JS: &str = include_str!("page/app.js");
-const LOGO_PNG: &[u8] = include_bytes!("../../assets/magnolia.png");
+const LOGO_PNG: &[u8] = include_bytes!("../../assets/mylabs-64.png");
 /// Placeholder in `index.html` for the token of this launch.
 pub(super) const TOKEN_PLACEHOLDER: &str = "__MAGNOLIA_TOKEN__";
 /// The class of the page: `dark` or nothing.
@@ -45,14 +45,69 @@ pub(super) fn not_now(e: impl std::fmt::Display) -> Refused {
     Refused("409 Conflict", format!("{e:#}"))
 }
 
-pub(super) fn answer(app: &Arc<SharedApp>, request: &Request) -> Response {
+// Bump this value whenever the risk notice changes. Never inherit consent from Magnolia.
+const TERMS: &str = "skinlabs-risk-v1";
+
+pub(super) struct Consent {
+    started: std::sync::Once,
+    url: String,
+    recovering: bool,
+}
+
+impl Consent {
+    pub(super) fn accepted(&self) -> bool {
+        self.started.is_completed()
+    }
+
+    pub(super) fn new(app: &Arc<SharedApp>, url: &str, recovering: bool) -> Self {
+        let gate = Self { started: Default::default(), url: url.into(), recovering };
+        if std::fs::read_to_string(app.state_dir.join("consent.txt")).as_deref().ok() == Some(TERMS) {
+            gate.activate(app);
+        }
+        gate
+    }
+
+    fn activate(&self, app: &Arc<SharedApp>) {
+        self.started.call_once(|| {
+            client::start(app, &self.url);
+            if !self.recovering && !client::stopped(app) && !*app.patcher_active.lock().unwrap() {
+                if super::last_match::last_match_was_corrupt(app) {
+                    log::warn("Automatic start skipped after a corrupt match.");
+                } else if let Err(e) = spawn_apply_job(app.clone()) {
+                    log::warn(format!("Automatic start skipped: {e}"));
+                }
+            }
+            let watched = app.clone();
+            thread::spawn(move || super::repair::watch(&watched));
+        });
+    }
+}
+
+pub(super) fn answer(app: &Arc<SharedApp>, request: &Request, consent: &Consent) -> Response {
+    let pending = !consent.accepted();
+    if request.method == "POST" && request.path == "/api/consent" {
+        if serde_json::from_slice::<Value>(&request.body).ok() != Some(json!({"accepted": true})) {
+            return Response::error("400 Bad Request", "Confirme que leu e aceitou o termo.");
+        }
+        if let Err(e) = crate::files::write_atomic(&app.state_dir.join("consent.txt"), TERMS.as_bytes()) {
+            return Response::error("500 Internal Server Error", format!("Não foi possível salvar o aceite. {e}"));
+        }
+        consent.activate(app);
+        return Response::json(&json!({"accepted": true}));
+    }
+    if pending && (request.method != "GET" || request.path.starts_with(client::PREFIX)) {
+        return Response::error("403 Forbidden", "Leia e aceite o termo de uso primeiro.");
+    }
     if request.path.starts_with(client::PREFIX) {
         return client::answer(app, request);
     }
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/") => {
             let theme = if app.settings.lock().unwrap().look.dark { "dark" } else { "" };
-            let page = INDEX_HTML.replace(TOKEN_PLACEHOLDER, &app.token).replace(THEME_PLACEHOLDER, theme);
+            let page = INDEX_HTML
+                .replace(TOKEN_PLACEHOLDER, &app.token)
+                .replace(THEME_PLACEHOLDER, theme)
+                .replace("__RISK_PENDING__", if pending { "true" } else { "false" });
             Response::ok("text/html; charset=utf-8", page)
         }
         ("GET", "/style.css") => Response::ok("text/css; charset=utf-8", STYLE_CSS),
@@ -84,9 +139,24 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
         serde_json::from_slice(body).map_err(|_| invalid("invalid json")).and_then(|v| act(app, &v))
     };
     Some(match path {
+        "/api/cloud" => with_body(|app, body| super::cloud::handle(app, body).map_err(invalid)),
         "/api/toggle" => with_body(toggle),
         "/api/disable-all" => disable_all(app),
         "/api/mod" => with_body(edit),
+        "/api/find-cover" => with_body(|_, body| {
+            let domain = match text(body, "source") {
+                "runeforge" => "runeforge.dev",
+                "divine" => "divineskins.gg",
+                _ => return Err(invalid("Fonte inválida.")),
+            };
+            let name = text(body, "name").trim();
+            if name.is_empty() || name.len() > 480 {
+                return Err(invalid("Informe o nome do mod."));
+            }
+            let query = client::percent_encoded(&format!("site:{domain} {name}"));
+            explore("", Path::new(&format!("https://www.google.com/search?tbm=isch&q={query}")));
+            Ok(json!({}))
+        }),
         "/api/replace" => with_body(replace),
         "/api/delete" => with_body(delete),
         "/api/pick-mods" => {
@@ -94,6 +164,8 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
             Ok(json!({ "paths": paths }))
         }
         "/api/import-paths" => with_body(import),
+        "/api/import-link" => with_body(|app, body| super::sources::download(app, text(body, "url"))),
+        "/api/import-folder" => super::sources::folder(app),
         "/api/patcher/start" => client::refuse_when_stopped(app)
             .and_then(|()| spawn_apply_job(app.clone()).map_err(not_now))
             .map(|()| page_state(app)),
@@ -162,7 +234,7 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
 
 /// Show `path` in the Explorer (`how` is `/select,` to mark a file in its folder), which can't open a path
 /// that starts with `\\?\`.
-fn explore(how: &str, path: &Path) {
+pub(super) fn explore(how: &str, path: &Path) {
     let path = path.to_string_lossy();
     let _ = Command::new("explorer").raw_arg(format!("{how}\"{}\"", path.trim_start_matches(r"\\?\"))).spawn();
 }

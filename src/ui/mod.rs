@@ -13,6 +13,7 @@
 
 mod checks;
 mod client;
+mod cloud;
 mod close;
 mod containers;
 mod dialogs;
@@ -26,6 +27,7 @@ mod preview;
 mod repair;
 mod routes;
 mod settings;
+mod sources;
 mod startup;
 mod state;
 mod sync;
@@ -50,11 +52,16 @@ use std::thread;
 #[derive(Clone)]
 pub struct App {
     shared: Arc<SharedApp>,
+    consent: Arc<routes::Consent>,
     /// The address of its page.
     pub url: String,
 }
 
 impl App {
+    pub fn accepted(&self) -> bool {
+        self.consent.accepted()
+    }
+
     /// Whether the patcher has to stop before the app closes.
     pub fn has_to_stop(&self) -> bool {
         close::has_to_stop(&self.shared)
@@ -88,18 +95,18 @@ pub fn start(state_dir: &Path) -> Result<App> {
     });
     let updated = app.clone();
     thread::spawn(move || update::watch(&updated));
-    let watched = app.clone();
-    thread::spawn(move || repair::watch(&watched));
 
     let listener = TcpListener::bind(("127.0.0.1", 0)).context("failed to open a local port")?;
     let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
     let shared = app.clone();
-    client::start(&app, &url);
+    let consent = Arc::new(routes::Consent::new(&app, &url, stopping));
+    let gate = consent.clone();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let app = app.clone();
-            thread::spawn(move || http::serve(&stream, &app.token, |request| routes::answer(&app, request)));
+            let consent = gate.clone();
+            thread::spawn(move || http::serve(&stream, &app.token, |request| routes::answer(&app, request, &consent)));
         }
     });
-    Ok(App { shared, url })
+    Ok(App { shared, consent, url })
 }

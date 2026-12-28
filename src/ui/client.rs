@@ -490,7 +490,7 @@ fn watch_downloads(app: &Arc<SharedApp>, downloads: &Path, since: SystemTime) {
                 continue;
             }
             seen.push(path.clone());
-            let (found, said) = match import_mod(app, &path) {
+            let (found, said) = match super::sources::scan(&path).and_then(|_guard| import_mod(app, &path)) {
                 Ok(Imported::New(m)) => {
                     log::info(format!("downloaded {} {}", m.name, m.version));
                     super::checks::check_library(app);

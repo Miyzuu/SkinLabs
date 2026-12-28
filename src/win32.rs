@@ -30,6 +30,24 @@ pub fn show(window: isize, command: i32) {
     unsafe { ShowWindow(window, command) };
 }
 
+/// Let DWM composite the corners and shadow. A GDI region would clip both.
+pub fn style_frame(window: isize) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const u32, size: u32) -> i32;
+    }
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWCP_ROUND: u32 = 2;
+    const DWMWA_COLOR_NONE: u32 = 0xfffffffe;
+    // SAFETY: both attributes take a 32-bit value, read synchronously. Older Windows
+    // versions ignore unsupported attributes and retain their default frame.
+    unsafe {
+        DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND, 4);
+        DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &DWMWA_COLOR_NONE, 4);
+    }
+}
+
 /// Wait for the end of the process `id`, for a while.
 pub fn wait_for(id: u32) {
     #[link(name = "kernel32")]
