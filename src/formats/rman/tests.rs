@@ -39,6 +39,9 @@ fn cached_container_is_verified_before_use() {
     let last = bad.len() - 1;
     bad[last] ^= 0xFF;
     fs::write(&dest, &bad).unwrap();
+    // Windows' clock may not have ticked since the first write.
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(1);
+    fs::File::options().write(true).open(&dest).unwrap().set_modified(later).unwrap();
     assert!(!usable_cached(&dest, size, None));
     assert!(!dest.exists(), "the corrupt file is not kept");
     assert!(verify_container_bytes(&bad, size, None).unwrap_err().to_string().contains("checksum"));
