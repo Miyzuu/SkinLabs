@@ -496,7 +496,7 @@ function renderContent(shown, champions) {
     show('no mods', () => `
       <div class="empty">
         <h3>Nenhuma skin ainda</h3>
-        <p>Solte arquivos <code>.fantome</code> ou <code>.modpkg</code> aqui, ou clique em Adicionar skin.</p>
+        <p>Clique em Adicionar skin e escolha arquivos <code>.fantome</code> ou <code>.modpkg</code>.</p>
         <button class="btn btn-primary" style="margin-top:0.35rem" onclick="triggerImport()">Adicionar skin</button>
       </div>`);
     return;

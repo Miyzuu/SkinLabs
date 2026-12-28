@@ -55,8 +55,8 @@ Name: "{autodesktop}\SkinLabs"; Filename: "{app}\SkinLabs.exe"; Tasks: desktopic
 
 [Run]
 ; SkinLabs updates itself (src/ui/update.rs): it starts again without a question.
-Filename: "{app}\SkinLabs.exe"; Flags: nowait; Check: IsUpdate
-Filename: "{app}\SkinLabs.exe"; Description: "{cm:LaunchProgram,SkinLabs}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\SkinLabs.exe"; Flags: shellexec nowait; Check: IsUpdate
+Filename: "{app}\SkinLabs.exe"; Description: "{cm:LaunchProgram,SkinLabs}"; Flags: shellexec nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; The browser data of the window. The library and the settings in %LOCALAPPDATA%\SkinLabs are kept.

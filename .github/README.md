@@ -1,5 +1,7 @@
 # SkinLabs
 
+[![CI](https://github.com/Miyzuu/SkinLabs/actions/workflows/ci.yml/badge.svg)](https://github.com/Miyzuu/SkinLabs/actions/workflows/ci.yml) · [Site](https://miyzuu.github.io/SkinLabs/) · [Baixar](https://github.com/Miyzuu/SkinLabs/releases/latest/download/SkinLabs.exe)
+
 App em Rust para Windows que põe skins customizadas da comunidade (`.fantome`, `.modpkg`) na seleção de campeões do League of Legends, como se fossem mais uma skin do campeão. Skins pagas da Riot ficam fora do escopo.
 
 > [!WARNING]
@@ -11,12 +13,15 @@ App em Rust para Windows que põe skins customizadas da comunidade (`.fantome`, 
 - **Skins oficiais que você não tem** somem do carrossel (dá para desligar nas configurações).
 - **Backup** opcional no Google Drive, depois de configurar as credenciais.
 
-## Usar
-1. Ter o League of Legends e o [Pengu Loader](https://pengu.lol) ativo.
-2. Abrir o SkinLabs, aceitar o termo e adicionar as skins. O X esconde o app na bandeja; **Sair** devolve os arquivos originais do jogo.
-3. Travar o campeão e escolher a skin no carrossel. Perto do fim da contagem a troca trava.
+## Instalar
+1. Baixe o `SkinLabs.exe` na [última versão](https://github.com/Miyzuu/SkinLabs/releases/latest) e guarde numa pasta sua, como `C:\Users\você\SkinLabs`. Não precisa de instalador. Windows 10 ou 11.
+2. Abra. O Windows pede permissão de administrador, e pode avisar que o editor é desconhecido: o app ainda não tem assinatura digital.
+3. Aceite o termo e adicione as skins. Em **Plugins**, ligue **Carregar plugins no LoL** e reinicie o cliente.
+4. Trave o campeão e escolha a skin no carrossel. Perto do fim da contagem a troca trava.
 
-Uma custom só aparece sobre as skins oficiais para as quais foi feita; o app escolhe a certa.
+O X esconde o app na bandeja; **Sair** devolve os arquivos originais do jogo. Uma custom só aparece sobre as skins oficiais para as quais foi feita; o app escolhe a certa. Quando sai versão nova, o app avisa, baixa, confere e reabre atualizado.
+
+Antes de apagar o app, desligue **Carregar plugins no LoL** e saia por **Sair**. Sem isso, o cliente do LoL pode não abrir.
 
 ## Compilar
 Rust 1.88 ou mais novo e as ferramentas C++ do Visual Studio.
@@ -27,5 +32,9 @@ cargo test
 node --test plugin/test.mjs
 ```
 
+A versão `--release` sempre abre como administrador; a de desenvolvimento, não.
+
+Para publicar: mude `VERSION` em `src/ui/client.rs` e envie a tag `vX.Y.Z`. O GitHub testa, compila e publica o `SkinLabs.exe`.
+
 ## Créditos
-O motor é o [Magnolia](https://github.com/Alban1911/Magnolia) (MIT), cujo README está na raiz. O jeito de escolher skins no cliente se inspira no [Rose](https://github.com/Alban1911/Rose) (MIT). O plugin roda no [Pengu Loader](https://github.com/PenguLoader/PenguLoader) (MIT).
+O motor é o [Magnolia](https://github.com/Alban1911/Magnolia) (MIT), cujo README está na raiz. O jeito de escolher skins no cliente se inspira no [Rose](https://github.com/Alban1911/Rose) (MIT). O carregador de plugins é o do [Pengu Loader](https://github.com/PenguLoader/PenguLoader) (MIT), incluído em `assets/pengu`.

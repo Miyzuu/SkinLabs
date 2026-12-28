@@ -65,7 +65,7 @@ pub fn tint_glass(window: isize, dark: bool) {
     // The line of the frame that is left for the shadow has the colour of a title bar: the user's accent, otherwise.
     const DWMWA_CAPTION_COLOR: u32 = 35;
     let line = if dark { 0x0024_1f22 } else { 0x00f6_f2f8 }; // 0x00BBGGRR
-    // SAFETY: both attributes take a 32-bit value, read at once.
+                                                             // SAFETY: both attributes take a 32-bit value, read at once.
     unsafe {
         DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &u32::from(dark), 4);
         DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &line, 4);

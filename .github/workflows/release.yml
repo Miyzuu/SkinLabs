@@ -1,0 +1,34 @@
+# A tag `vX.Y.Z` publishes SkinLabs.exe, which is where the app and the site look for the newest version.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the version of the app
+        shell: bash
+        run: grep -q "pub const VERSION: &str = \"${GITHUB_REF_NAME#v}\";" src/ui/client.rs
+      - run: cargo test --locked
+      - name: Build, without the folders of the machine in the exe
+        shell: pwsh
+        run: |
+          $env:CARGO_ENCODED_RUSTFLAGS = @(
+            "--remap-path-prefix=$HOME\.cargo\registry\src=crates"
+            "--remap-path-prefix=$HOME\.rustup=rustup"
+            "--remap-path-prefix=$PWD=skinlabs"
+            "-Clink-arg=/PDBALTPATH:skinlabs.pdb"
+          ) -join [char]0x1f
+          cargo build --release --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target\release\magnolia.exe SkinLabs.exe
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" SkinLabs.exe --title "SkinLabs ${GITHUB_REF_NAME#v}" --generate-notes
