@@ -1045,6 +1045,10 @@ for (const id of ['statusFilters', 'viewButtons']) {
 document.getElementById('moreCategories').onclick = e => {
   const button = e.currentTarget;
   button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+  const group = document.getElementById('filterGroup');
+  group.classList.add('unfolding');
+  clearTimeout(group.folding);
+  group.folding = setTimeout(() => group.classList.remove('unfolding'), 600);
   render();
 };
 document.getElementById('compactCategory').onchange = e => {

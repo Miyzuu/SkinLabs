@@ -1010,7 +1010,7 @@ main.container { display: grid; grid-template-columns: 198px minmax(0, 1fr); gap
 .library-rail, .card, .modal, .empty, .busy-box, #profileMenu {
   border: 1px solid var(--border); background: var(--glass); box-shadow: var(--edge); border-radius: 16px;
 }
-.rail { align-self: start; min-width: 0; position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; margin: -10px; padding: 10px; max-height: calc(100vh - var(--header-height) - 50px); overflow: hidden auto; scrollbar-width: thin; }
+.rail { align-self: start; min-width: 0; position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; margin: -10px; padding: 10px 0 10px 10px; scrollbar-gutter: stable; max-height: calc(100vh - var(--header-height) - 50px); overflow: hidden auto; scrollbar-width: thin; }
 .rail > * { flex: none; min-width: 0; }
 .library-rail { padding: 10px; }
 .library-body { min-width: 0; }
@@ -1231,7 +1231,7 @@ body:has(.overlay.open, #risk[open]) :is(header, .page) { filter: blur(12px) sat
 :root { --light: #fff; --rim: inset 0 0 0 .5px #ffffff8c, inset 1px 1.5px 1px -.5px #fff, inset -1px -1.5px 1px -.5px #ffffffd9; --drop: 0 1px 1px #5c12331f, 0 5px 12px -3px #5c12334d; --groove: inset 0 1.5px 4px #5c12331f, inset 0 -1px #fff; }
 .dark { --light: #ffffffd9; --rim: inset 0 0 0 .5px #ffffff24, inset 1px 1.5px 1px -.5px #ffffff73, inset -1px -1.5px 1px -.5px #ffffff40; --drop: 0 1px 1px #0006, 0 6px 14px -3px #000a; --groove: inset 0 1.5px 5px #0008, inset 0 -1px #ffffff1a; }
 .filter-group:not(#filterGroup) { box-shadow: var(--groove); }
-.filter-group::before, .filter-group::after { content: ""; position: absolute; position-anchor: --chosen; inset: anchor(top) anchor(right) anchor(bottom) anchor(left); z-index: -1; border-radius: 18px; pointer-events: none; transition: inset .5s cubic-bezier(.16, 1, .3, 1), scale .3s cubic-bezier(.16, 1, .3, 1); }
+.filter-group::before, .filter-group::after { content: ""; position: absolute; position-anchor: --chosen; top: anchor(top); left: anchor(left); width: anchor-size(width); height: anchor-size(height); z-index: -1; box-sizing: border-box; border-radius: 18px; pointer-events: none; transition: top .5s cubic-bezier(.16, 1, .3, 1), left .5s cubic-bezier(.16, 1, .3, 1), width .5s cubic-bezier(.16, 1, .3, 1), height .5s cubic-bezier(.16, 1, .3, 1), scale .3s cubic-bezier(.16, 1, .3, 1); }
 .filter-group::before { background: color-mix(in srgb, var(--primary) 26%, transparent); box-shadow: inset 0 -8px 10px -7px color-mix(in srgb, var(--primary) 85%, transparent), inset 0 7px 9px -7px color-mix(in srgb, var(--light) 55%, transparent), var(--drop); }
 .filter-group::after { padding: 1.25px; background: linear-gradient(125deg, var(--light), transparent 34%, color-mix(in srgb, var(--primary) 45%, transparent) 50%, transparent 66%, var(--light)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 .filter-group:active::before, .filter-group:active::after { scale: 1.05 1.1; }
@@ -1263,6 +1263,11 @@ body:has(.overlay.open, #risk[open]) :is(header, .page) { filter: blur(12px) sat
 #moreCategories[aria-expanded="true"] svg { rotate: 180deg; }
 #moreCategories:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 #moreCategories[hidden] { display: none; }
-#filterGroup .filter-btn { animation: rise .28s cubic-bezier(.16, 1, .3, 1); }
-#filterGroup .filter-btn[hidden] { display: none; }
+/* The spare categories unfold where they belong, and the pill goes with what it is on. */
+#filterGroup { interpolate-size: allow-keywords; }
+#filterGroup .filter-btn { flex-shrink: 0; overflow: clip; transition: color .3s ease, height .5s cubic-bezier(.3, 0, .1, 1), min-height .5s cubic-bezier(.3, 0, .1, 1), margin .5s cubic-bezier(.3, 0, .1, 1), opacity .36s ease, display .5s allow-discrete; }
+#filterGroup .filter-btn:first-child { overflow: visible; }
+#filterGroup .filter-btn[hidden] { display: none; height: 0; min-height: 0; margin-top: -3px; opacity: 0; }
+@starting-style { #filterGroup.unfolding .filter-btn { height: 0; min-height: 0; margin-top: -3px; opacity: 0; } }
+#filterGroup.unfolding::before, #filterGroup.unfolding::after { transition: none; }
 @media (max-width: 990px) { #moreCategories { display: none; } }
