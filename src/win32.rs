@@ -36,6 +36,10 @@ pub fn style_frame(window: isize) {
     extern "system" {
         fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const u32, size: u32) -> i32;
     }
+    // Acrylic behind the whole window, which the page lets through: a blurred view of what is there. The frame is not
+    // extended for it: Windows would draw its own buttons and accent line behind the page.
+    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+    const DWMSBT_TRANSIENTWINDOW: u32 = 3;
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
     const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMWCP_ROUND: u32 = 2;
@@ -45,6 +49,24 @@ pub fn style_frame(window: isize) {
     unsafe {
         DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND, 4);
         DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &DWMWA_COLOR_NONE, 4);
+        DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &DWMSBT_TRANSIENTWINDOW, 4);
+    }
+}
+
+/// Tint the glass behind the window for the theme of the page.
+pub fn tint_glass(window: isize, dark: bool) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const u32, size: u32) -> i32;
+    }
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    // The line of the frame that is left for the shadow has the colour of a title bar: the user's accent, otherwise.
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    let line = if dark { 0x0024_1f22 } else { 0x00f6_f2f8 }; // 0x00BBGGRR
+    // SAFETY: both attributes take a 32-bit value, read at once.
+    unsafe {
+        DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &u32::from(dark), 4);
+        DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &line, 4);
     }
 }
 

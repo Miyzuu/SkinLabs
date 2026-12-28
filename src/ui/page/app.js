@@ -61,6 +61,7 @@ if (window.ipc) {
 // Theme: the page comes with the one chosen.
 function showTheme(dark) {
   document.documentElement.classList.toggle('dark', dark);
+  window.ipc?.postMessage(`theme:${dark ? 'dark' : 'light'}`); // the glass behind the window
   document.getElementById('themeBtn').innerHTML = dark ? SUN_SVG : MOON_SVG;
 }
 // The new theme fills the window, from the button outwards.
@@ -1050,18 +1051,38 @@ function openSettings() {
   document.getElementById('gameDirInput').value = state.settings.game_dir || '';
   document.getElementById('localeInput').value = state.settings.locale || '';
   document.getElementById('catalogNote').textContent = pt(state.catalog?.note);
-  document.getElementById('catalogTip').title = ['Arquivos antigos do jogo que dão espaço aos mods grandes. São conferidos de novo a cada patch.', state.catalog?.details].filter(Boolean).join('\n');
   const modes = state.settings.modes || [];
   document.getElementById('modesList').innerHTML = modes.length
-    ? modes.map(m => `<label><input type="checkbox" data-mode="${esc(m.key)}" ${m.played ? 'checked' : ''}/> ${esc(m.label)}</label>`).join('')
+    ? modes.map(m => `<label><input type="checkbox" data-mode="${esc(m.key)}" ${m.played ? 'checked' : ''}/><span>${esc(m.key === 'map453' ? 'Eventos' : m.label)}</span></label>`).join('')
     : '<span class="hint">O jogo instalado não pôde ser lido.</span>';
   document.getElementById('reduceTextures').checked = !!state.settings.allow_reduced_textures;
   document.getElementById('stopOnClose').checked = !!state.settings.stop_on_close;
   document.getElementById('hideLocked').checked = !!state.settings.look.hide_locked;
   document.getElementById('appVersion').textContent = state.client.version;
   document.getElementById('catalogRefresh').disabled = !!state.job?.running;
+  showSettingsTab(settingsTabs[0]);
   openDialog('settingsOverlay');
 }
+// The tabs of the settings: with the mouse, or the arrows once one has the focus.
+const settingsTabs = [...document.querySelectorAll('#settingsTabs [role=tab]')];
+function showSettingsTab(tab) {
+  for (const t of settingsTabs) {
+    t.classList.toggle('active', t === tab);
+    t.setAttribute('aria-selected', String(t === tab));
+    t.tabIndex = t === tab ? 0 : -1;
+    document.getElementById(t.getAttribute('aria-controls')).hidden = t !== tab;
+  }
+}
+settingsTabs.forEach((tab, i) => {
+  tab.onclick = () => showSettingsTab(tab);
+  tab.onkeydown = (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const next = settingsTabs[(i + step + settingsTabs.length) % settingsTabs.length];
+    showSettingsTab(next);
+    next.focus();
+  };
+});
 document.getElementById('settingsBtn').onclick = openSettings;
 document.getElementById('browseGameDir').onclick = async () => {
   try {

@@ -258,60 +258,51 @@
 
   <!-- Settings Dialog -->
   <div id="settingsOverlay" class="overlay">
-    <div class="modal" role="dialog" aria-modal="true" aria-label="Configurações" tabindex="-1">
+    <div class="modal settings" role="dialog" aria-modal="true" aria-label="Configurações" tabindex="-1">
       <div class="modal-head">
         <h2>Configurações</h2>
-        <button data-close class="btn btn-ghost btn-xs btn-icon" aria-label="Fechar">
+        <button data-close class="btn btn-ghost btn-icon" aria-label="Fechar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <div class="field">
-        <label for="gameDirInput">Pasta do LoL</label>
-        <div class="input-row">
-          <input id="gameDirInput" class="input" type="text" placeholder="…\League of Legends\Game" title="A pasta Game, com DATA\FINAL dentro" />
-          <button id="browseGameDir" class="btn btn-outline">Procurar</button>
-        </div>
+      <div id="settingsTabs" class="filter-group" role="tablist" aria-label="Configurações">
+        <button class="filter-btn active" role="tab" id="tabGame" aria-controls="paneGame" aria-selected="true">Jogo</button>
+        <button class="filter-btn" role="tab" id="tabApp" aria-controls="paneApp" aria-selected="false" tabindex="-1">Aplicativo</button>
+        <button class="filter-btn" role="tab" id="tabMore" aria-controls="paneMore" aria-selected="false" tabindex="-1">Avançado</button>
       </div>
-      <div class="field">
-        <label for="localeInput">Idioma do cliente</label>
-        <div class="input-row">
-          <input id="localeInput" class="input" type="text" placeholder="pt_BR" style="max-width:6.5rem" />
-          <span class="hint">Deixe vazio para detectar.</span>
-        </div>
-      </div>
-      <div class="field">
-        <label>Modos que eu jogo <span class="tip" title="Os mods só são conferidos com os modos marcados. Nos outros eles podem quebrar o jogo.">?</span></label>
-        <div id="modesList" class="mode-list"></div>
-        <p class="hint">Desligue os mods antes de jogar um modo desmarcado.</p>
-      </div>
-      <div class="field">
-        <label>Texturas <span class="tip" title="Só quando o mod não caberia de outro jeito. O cartão dele diz quais texturas diminuíram.&#10;Pacotes grandes demais para o jogo sempre são reduzidos ao tamanho original.">?</span></label>
-        <div class="mode-list"><label><input id="reduceTextures" type="checkbox" /> Diminuir a qualidade das texturas quando um mod não couber</label></div>
-      </div>
-      <div class="field">
-        <label>Inicialização e bandeja</label>
-        <p class="hint">Os mods ligam ao abrir o app. O X mantém o SkinLabs na bandeja do Windows. Para encerrar, clique com o botão direito no ícone e escolha Sair.</p>
-        <div class="mode-list"><label><input id="stopOnClose" type="checkbox" /> Tirar os mods do jogo ao sair do SkinLabs</label></div>
-      </div>
-      <div class="field">
-        <label>Seleção de campeões <span class="tip" title="Vale para o carrossel de skins oficiais, a partir da próxima seleção.">?</span></label>
-        <div class="mode-list"><label><input id="hideLocked" type="checkbox" /> Esconder skins oficiais que eu não tenho</label></div>
-      </div>
-      <div class="field">
-        <label>Espaço para mods grandes <span class="tip" id="catalogTip">?</span></label>
-        <div class="input-row">
-          <button id="catalogRefresh" class="btn btn-outline">Conferir de novo</button>
-          <div class="mode-list"><label title="Lê a lista de patches no GitHub e baixa cerca de 20 MB por patch da Riot."><input id="catalogDeep" type="checkbox" /> Procurar também em patches novos (~20 MB cada)</label></div>
-        </div>
-        <p class="hint" id="catalogNote"></p>
-      </div>
-      <div class="field">
-        <label>Registro <span class="tip" title="O que o SkinLabs fez, o que deu errado e como a última partida terminou.">?</span></label>
-        <button id="openLog" class="btn btn-outline">Mostrar arquivo</button>
-      </div>
-      <div class="field">
-        <label>SkinLabs <span id="appVersion"></span></label>
-        <button id="checkUpdate" class="btn btn-outline">Procurar atualização</button>
+      <div class="settings-body">
+        <section id="paneGame" role="tabpanel" aria-labelledby="tabGame">
+          <div class="field">
+            <label for="gameDirInput">Pasta do LoL</label>
+            <div class="input-row">
+              <input id="gameDirInput" class="input" type="text" placeholder="…\League of Legends\Game" title="A pasta Game, com DATA\FINAL dentro" />
+              <button id="browseGameDir" class="btn btn-outline">Procurar</button>
+            </div>
+          </div>
+          <div class="field" role="group" aria-labelledby="modesTitle">
+            <label id="modesTitle">Modos que eu jogo</label>
+            <div id="modesList" class="mode-chips"></div>
+            <p class="hint">Os mods só são conferidos com os modos marcados. Desligue-os antes de jogar outro modo.</p>
+          </div>
+          <label class="setting"><span><b>Esconder skins oficiais que eu não tenho</b><small>Vale para o carrossel, a partir da próxima seleção de campeões.</small></span><input id="hideLocked" type="checkbox" class="toggle" /></label>
+        </section>
+        <section id="paneApp" role="tabpanel" aria-labelledby="tabApp" hidden>
+          <label class="setting"><span><b>Tirar os mods do jogo ao sair do SkinLabs</b><small>Os mods ligam ao abrir o app. O X só esconde na bandeja; para sair, use Sair no menu do perfil.</small></span><input id="stopOnClose" type="checkbox" class="toggle" /></label>
+          <label class="setting"><span><b>Diminuir a qualidade das texturas quando um mod não couber</b><small>Só quando não há outro jeito. O cartão do mod diz o que mudou.</small></span><input id="reduceTextures" type="checkbox" class="toggle" /></label>
+          <div class="setting"><span><b>SkinLabs <span id="appVersion"></span></b><small>Procura uma versão nova do aplicativo.</small></span><button id="checkUpdate" class="btn btn-outline">Procurar atualização</button></div>
+        </section>
+        <section id="paneMore" role="tabpanel" aria-labelledby="tabMore" hidden>
+          <div class="field">
+            <label for="localeInput">Idioma do cliente</label>
+            <div class="input-row">
+              <input id="localeInput" class="input" type="text" placeholder="pt_BR" style="max-width:6.5rem" />
+              <span class="hint">Deixe vazio para detectar.</span>
+            </div>
+          </div>
+          <div class="setting"><span><b>Espaço para mods grandes</b><small>Arquivos antigos do jogo que dão espaço aos mods. <span id="catalogNote"></span></small></span><button id="catalogRefresh" class="btn btn-outline">Conferir de novo</button></div>
+          <label class="setting"><span><b>Procurar também em patches novos</b><small>Vale para “Conferir de novo”. Baixa cerca de 20 MB por patch da Riot.</small></span><input id="catalogDeep" type="checkbox" class="toggle" /></label>
+          <div class="setting"><span><b>Registro</b><small>O que o SkinLabs fez, o que deu errado e como a última partida terminou.</small></span><button id="openLog" class="btn btn-outline">Mostrar arquivo</button></div>
+        </section>
       </div>
       <p id="settingsError" class="error" role="alert"></p>
       <div class="modal-actions">

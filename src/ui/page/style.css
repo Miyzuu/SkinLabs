@@ -1102,11 +1102,11 @@ button.card-gear { width: 32px; height: 32px; }
 #driveVersions { width: 100%; color-scheme: dark; }
 #cloudNotice:empty { display: none; }
 
-/* The window (window.rs makes it see-through): slightly round, with a little of what is behind it. */
+/* The window (window.rs makes it see-through): slightly round, over the blurred view of what is behind it (win32.rs). */
 html { background: transparent; }
 .app body {
   background: radial-gradient(ellipse at 4% 8%, #fa509d1c, transparent 41%),
-    radial-gradient(ellipse at 86% 72%, #965bea1c, transparent 48%), color-mix(in srgb, var(--background) 86%, transparent);
+    radial-gradient(ellipse at 86% 72%, #965bea1c, transparent 48%), color-mix(in srgb, var(--background) 68%, transparent);
 }
 .app:not(.maximized), .app:not(.maximized) body { border-radius: 10px; }
 @media (prefers-reduced-transparency: reduce) { .app body { background: var(--background); } }
@@ -1155,3 +1155,43 @@ button.card-gear { border-radius: 9px; }
   *, ::before, ::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
 .card:hover, .card:focus-within { z-index: 2; } /* its notes go over the card beside it */
+
+/* Settings: three tabs, what can be switched as one line each, Save always in sight. */
+.settings { display: flex; flex-direction: column; width: min(33rem, calc(100% - 2rem)); max-width: none; max-height: calc(100% - 2rem); overflow: hidden; }
+.settings .modal-head h2 { font-size: 1.15rem; }
+.settings .modal-head .btn-icon { width: 34px; height: 34px; }
+#settingsTabs { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 18px; }
+#settingsTabs .filter-btn { min-height: 34px; font-size: 0.8rem; }
+.settings-body { flex: 1 1 19rem; min-height: 0; overflow-y: auto; margin-inline: -8px; padding: 2px 8px; }
+.settings-body section:not([hidden]) { animation: rise .24s cubic-bezier(.2, .8, .2, 1); }
+.settings .input-row .input { min-width: 0; }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 56px; padding: 12px 0; border-top: 1px solid var(--border); }
+section > .setting:first-child { border-top: 0; }
+.setting > span { min-width: 0; }
+.setting b { display: block; font-size: 0.84rem; font-weight: 600; line-height: 1.35; }
+.setting small, .settings .hint { display: block; margin-top: 3px; font-size: 0.75rem; line-height: 1.45; color: var(--muted-foreground); }
+.setting small span { display: inline; }
+.setting b span { display: inline; }
+.setting .btn { flex-shrink: 0; }
+label.setting { cursor: pointer; }
+input.toggle { appearance: none; position: relative; flex-shrink: 0; width: 42px; height: 24px; border-radius: 999px; background: var(--input); cursor: pointer; transition: background-color .2s ease; }
+.toggle::after { content: ""; position: absolute; inset: 3px auto 3px 3px; width: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0006; transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
+.toggle:checked { background: var(--primary); }
+.toggle:checked::after { transform: translateX(18px); }
+.mode-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.field .mode-chips label { margin: 0; cursor: pointer; }
+.mode-chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.mode-chips span { position: relative; isolation: isolate; display: flex; align-items: center; min-height: 34px; padding: 0 14px; overflow: hidden; border: 1px solid var(--input); border-radius: 10px; font-size: 0.8rem; font-weight: 500; color: var(--muted-foreground); transition: color .2s ease, border-color .2s ease; }
+.mode-chips span::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--primary) 20%, transparent); clip-path: inset(0 100% 0 0); transition: clip-path .32s cubic-bezier(.3, .7, .2, 1); }
+.mode-chips input:checked + span { color: var(--foreground); border-color: var(--primary); }
+.mode-chips input:checked + span::before { clip-path: inset(0); }
+.settings .input:focus-visible, .toggle:focus-visible, .mode-chips input:focus-visible + span, #settingsTabs .filter-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.settings .modal-actions { margin-top: 0; padding-top: 16px; border-top: 1px solid var(--border); }
+
+/* Over a see-through page `backdrop-filter` leaves the sharp text showing through its blur. So what is behind a
+   dialog is blurred itself. */
+.overlay, .overlay.open, #risk, #risk::backdrop, .modal, .busy-box, #profileMenu { backdrop-filter: none; }
+header, .page { transition: filter .24s ease; }
+body:has(.overlay.open, #risk[open]) :is(header, .page) { filter: blur(12px) saturate(1.2); }
+.modal, .busy-box, #profileMenu { background: linear-gradient(140deg, #f2559c13, transparent 42%), color-mix(in srgb, var(--card) 97%, transparent); }
+#risk { border-radius: 16px; background: radial-gradient(ellipse at 0 0, #ff86bf38, transparent 52%), linear-gradient(145deg, #ffffff12, transparent 40%, #ffffff08), #131217f5; }

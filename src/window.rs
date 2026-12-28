@@ -26,6 +26,8 @@ enum Control {
     Maximize,
     Close,
     Quit,
+    /// The page changed its theme (`true`: dark).
+    Theme(bool),
     /// The mouse went down on the title bar: move until it goes up.
     Move,
     /// The mouse went down on an edge: resize until it goes up.
@@ -41,6 +43,8 @@ impl Control {
             "maximize" => Control::Maximize,
             "close" => Control::Close,
             "quit" => Control::Quit,
+            "theme:dark" => Control::Theme(true),
+            "theme:light" => Control::Theme(false),
             "move" => Control::Move,
             _ => Control::Resize(match message.strip_prefix("resize:")? {
                 "n" => North,
@@ -196,6 +200,7 @@ pub fn run(app: App) -> ! {
                 Control::Ready => {
                     tell_maximized(window.is_maximized());
                 }
+                Control::Theme(dark) => crate::win32::tint_glass(handle, dark),
                 Control::Minimize => window.set_minimized(true),
                 Control::Maximize => window.set_maximized(!window.is_maximized()),
                 Control::Close | Control::Quit => {} // above
