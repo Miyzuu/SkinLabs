@@ -23,8 +23,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::{
-    FOLDERID_ProgramFiles, FOLDERID_Programs, FOLDERID_PublicDesktop, IShellLinkW, SHGetKnownFolderPath, ShellLink,
-    KF_FLAG_DEFAULT,
+    FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_ProgramFiles, FOLDERID_Programs, FOLDERID_PublicDesktop,
+    IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT,
 };
 use wry::{WebContext, WebViewBuilder};
 
@@ -77,7 +77,7 @@ pub fn note_version() {
     }
 }
 
-fn install(dir: &Path, desktop: bool, step: impl Fn(&str)) -> Result<PathBuf> {
+fn install(dir: &Path, at_hand: bool, step: impl Fn(&str)) -> Result<PathBuf> {
     ensure!(dir.is_absolute() && dir.parent().is_some(), "Escolha uma pasta, não um disco inteiro.");
     // Both would change the command that deletes the files (`delete_files`).
     ensure!(!dir.to_string_lossy().contains(['%', '"']), "O caminho da pasta não pode ter % nem aspas.");
@@ -91,9 +91,11 @@ fn install(dir: &Path, desktop: bool, step: impl Fn(&str)) -> Result<PathBuf> {
     fs::rename(&new, &exe).context("Não foi possível trocar o aplicativo antigo")?;
     step("Criando os atalhos…");
     shortcut(&exe, &start_menu()?)?;
-    let on_desktop = desktop_link()?;
-    if desktop {
-        shortcut(&exe, &on_desktop)?;
+    let _ = fs::remove_file(old_link()?);
+    if at_hand {
+        for link in links_at_hand()? {
+            shortcut(&exe, &link)?;
+        }
     }
     step("Registrando no Windows…");
     let path = exe.display().to_string();
@@ -125,7 +127,7 @@ fn uninstall(library: bool, step: impl Fn(&str)) -> Result<()> {
     step("Desligando os plugins do cliente…");
     magnolia::ui::leave_client(&state)?;
     step("Removendo os atalhos…");
-    for link in [start_menu()?, desktop_link()?] {
+    for link in links_at_hand()?.into_iter().chain([start_menu()?, old_link()?]) {
         let _ = fs::remove_file(link);
     }
     let _ = fs::remove_dir_all(crate::window::webview_dir());
@@ -180,7 +182,13 @@ fn start_menu() -> Result<PathBuf> {
     Ok(folder(&FOLDERID_Programs)?.join("SkinLabs.lnk"))
 }
 
-fn desktop_link() -> Result<PathBuf> {
+/// Where the user looks for the app: their desktop, and their downloads, beside the installer.
+fn links_at_hand() -> Result<[PathBuf; 2]> {
+    Ok([folder(&FOLDERID_Desktop)?.join("SkinLabs.lnk"), folder(&FOLDERID_Downloads)?.join("SkinLabs.lnk")])
+}
+
+/// Where versions before 0.2.3 put it: the desktop of all users, which the folder of the user's own does not show.
+fn old_link() -> Result<PathBuf> {
     Ok(folder(&FOLDERID_PublicDesktop)?.join("SkinLabs.lnk"))
 }
 
@@ -262,7 +270,7 @@ fn work(ask: &serde_json::Value, news: &EventLoopProxy<Message>) {
             }
             return;
         }
-        Some("install") => install(&own_folder(dir), on("desktop"), step).map(|exe| exe.display().to_string()),
+        Some("install") => install(&own_folder(dir), on("shortcuts"), step).map(|exe| exe.display().to_string()),
         Some("uninstall") => uninstall(on("library"), step).map(|()| String::new()),
         _ => return,
     };

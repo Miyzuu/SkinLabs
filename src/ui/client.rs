@@ -34,7 +34,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Version of SkinLabs. The one of the package stays that of the engine: it is part of its caches.
-pub const VERSION: &str = "0.2.2";
+pub const VERSION: &str = "0.2.3";
 
 /// Paths the page of the League client may ask for.
 pub(super) const PREFIX: &str = "/client/";

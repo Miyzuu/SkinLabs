@@ -47,7 +47,7 @@ jobs:
           }
           $dir = "$env:ProgramFiles\SkinLabs"
           $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SkinLabs"
-          $links = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SkinLabs.lnk", "$env:PUBLIC\Desktop\SkinLabs.lnk"
+          $links = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SkinLabs.lnk", "$env:USERPROFILE\Desktop\SkinLabs.lnk", "$env:USERPROFILE\Downloads\SkinLabs.lnk"
           Run .\SkinLabs-Instalador.exe --silent
           foreach ($path in @("$dir\SkinLabs.exe", $key) + $links) { if (-not (Test-Path $path)) { throw "missing: $path" } }
           $target = (New-Object -ComObject WScript.Shell).CreateShortcut($links[0]).TargetPath

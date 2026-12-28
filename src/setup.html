@@ -56,7 +56,7 @@ main p { text-wrap: pretty; }
         <label for="dir">Pasta</label>
         <div class="input-row"><input id="dir" class="input" type="text" spellcheck="false" /><button id="pick" class="btn btn-outline">Alterar</button></div>
       </div>
-      <label class="setting"><span><b>Atalho na área de trabalho</b><small>O menu Iniciar sempre ganha um.</small></span><input id="desktop" type="checkbox" class="toggle" checked /></label>
+      <label class="setting"><span><b>Atalhos na área de trabalho e em Downloads</b><small>O menu Iniciar sempre ganha um.</small></span><input id="shortcuts" type="checkbox" class="toggle" checked /></label>
     </div>
     <p style="margin-top:18px">Os termos da Riot não permitem mods não autorizados. O uso pode levar à suspensão ou ao banimento da conta.</p>
     <p class="error" role="alert"></p>
@@ -118,7 +118,7 @@ window.setup = {
 document.querySelectorAll('[data-ask]').forEach(b => { b.onclick = () => ask(b.dataset.ask); });
 el('pick').onclick = () => ask('pick', { dir: el('dir').value });
 el('open').onclick = () => ask('open');
-el('goInstall').onclick = () => begin('install', installed ? 'Atualizando' : 'Instalando', { dir: el('dir').value, desktop: el('desktop').checked });
+el('goInstall').onclick = () => begin('install', installed ? 'Atualizando' : 'Instalando', { dir: el('dir').value, shortcuts: el('shortcuts').checked });
 el('goUninstall').onclick = () => begin('uninstall', 'Removendo', { library: el('library').checked });
 document.querySelector('header').onmousedown = (e) => { if (e.button === 0) ask('move'); };
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') ask('close'); });
