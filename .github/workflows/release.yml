@@ -13,7 +13,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: The tag is the version of the app
         shell: bash
-        run: grep -q "pub const VERSION: &str = \"${GITHUB_REF_NAME#v}\";" src/ui/client.rs
+        run: |
+          grep -q "pub const VERSION: &str = \"${GITHUB_REF_NAME#v}\";" src/ui/client.rs
       - run: cargo test --locked
       - name: Build, without the folders of the machine in the exe
         shell: pwsh
