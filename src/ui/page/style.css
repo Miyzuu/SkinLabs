@@ -1071,8 +1071,6 @@ button.card-gear { width: 32px; height: 32px; }
 #accountOverlay .field { display: grid; gap: 10px; }
 #accountOverlay .hint { font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
 #compactCategory, #filterGroup [hidden] { display: none; }
-.empty-toggle { display: flex; align-items: center; gap: 8px; min-height: 34px; padding-inline: 11px; margin-top: 8px; color: var(--muted-foreground); font-size: 12px; cursor: pointer; }
-.empty-toggle input { margin: 0; accent-color: var(--primary); width: 16px; height: 16px; }
 #sourceUrl[aria-invalid] { border-color: var(--destructive); }
 #sourceError { overflow-wrap: anywhere; }
 @media (max-width: 990px) {
@@ -1081,7 +1079,6 @@ button.card-gear { width: 32px; height: 32px; }
   #filterGroup { display: none; }
   .library-rail { display: flex; align-items: center; gap: 6px; }
   #compactCategory { display: block; width: 215px; background: var(--card); }
-  .empty-toggle { margin: 0; }
   #librarySearch { width: 205px; }
 }
 @media (max-height: 640px) {
@@ -1248,8 +1245,6 @@ body:has(.overlay.open, #risk[open]) :is(header, .page) { filter: blur(12px) sat
 #filterGroup .filter-btn:first-child::after { content: ""; position: absolute; inset: auto 12px -9px; border-top: 1px solid var(--border); }
 #filterGroup .active { font-weight: 600; }
 #filterGroup .active span { font-weight: 700; opacity: 1; }
-.library-rail .empty-toggle { margin: 12px 12px 4px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.72rem; }
-@media (max-width: 990px) { .library-rail .empty-toggle { margin: 0; padding: 0; border: 0; } }
 .library-rail[hidden] { display: none; }
 .rail-head { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: clamp(32px, 4.9vh, 40px); margin-bottom: 17px; padding: 0 12px; font-size: 0.88rem; font-weight: 600; }
 .rail-head::after { content: ""; position: absolute; inset: auto 12px -9px; border-top: 1px solid var(--border); }
@@ -1262,3 +1257,12 @@ body:has(.overlay.open, #risk[open]) :is(header, .page) { filter: blur(12px) sat
 @media (max-width: 990px) { .rail { position: static; margin: 0; padding: 0; } #railPlugins { display: none; } }
 #version { position: fixed; left: 12px; bottom: 8px; padding: 1px 7px; border-radius: 8px; font-size: 0.66rem; font-variant-numeric: tabular-nums; color: var(--muted-foreground); opacity: .75; pointer-events: none; }
 @media (max-width: 990px) { #version { background: var(--card); } } /* the cards pass under it */
+#moreCategories { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: clamp(26px, 4.2vh, 34px); margin-top: 3px; padding: 0 11px 0 23px; font-size: 0.75rem; }
+#moreCategories b { font-weight: 500; }
+#moreCategories svg { width: 14px; height: 14px; transition: rotate .3s cubic-bezier(.16, 1, .3, 1); }
+#moreCategories[aria-expanded="true"] svg { rotate: 180deg; }
+#moreCategories:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+#moreCategories[hidden] { display: none; }
+#filterGroup .filter-btn { animation: rise .28s cubic-bezier(.16, 1, .3, 1); }
+#filterGroup .filter-btn[hidden] { display: none; }
+@media (max-width: 990px) { #moreCategories { display: none; } }

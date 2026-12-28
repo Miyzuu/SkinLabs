@@ -299,7 +299,9 @@ function render() {
     filterGroup.innerHTML = [{ key: 'all' }, ...categories()]
       .map(c => `<button class="filter-btn" data-cat="${esc(c.key)}">${esc(c.key === 'all' ? 'Todos os mods' : catLabel(c.key))}<span></span></button>`).join('');
   }
-  const showEmpty = document.getElementById('showEmpty').checked;
+  const more = document.getElementById('moreCategories');
+  const showEmpty = more.getAttribute('aria-expanded') === 'true';
+  let empty = 0;
   const compact = document.getElementById('compactCategory');
   const options = [];
   for (const button of filterGroup.children) {
@@ -308,9 +310,14 @@ function render() {
     button.setAttribute('aria-pressed', String(key === activeFilter));
     const count = key === 'all' ? mods.length : mods.filter(m => m.category === key).length;
     button.querySelector('span').textContent = count;
-    button.hidden = !showEmpty && !count && key !== 'all' && key !== activeFilter;
-    if (!button.hidden) options.push(`<option value="${esc(key)}">${esc(button.firstChild.textContent)} (${count})</option>`);
+    const spare = !count && key !== 'all' && key !== activeFilter;
+    empty += spare;
+    button.hidden = spare && !showEmpty;
+    if (!spare) options.push(`<option value="${esc(key)}">${esc(button.firstChild.textContent)} (${count})</option>`);
   }
+  more.hidden = !empty;
+  more.title = showEmpty ? '' : 'Mostrar as categorias sem mods';
+  more.firstChild.textContent = showEmpty ? 'Ver menos' : `Ver mais ${empty}`;
   const menu = options.join('');
   if (compact.dataset.menu !== menu) {
     compact.innerHTML = menu;
@@ -1035,7 +1042,11 @@ for (const id of ['statusFilters', 'viewButtons']) {
     }
   };
 }
-document.getElementById('showEmpty').onchange = render;
+document.getElementById('moreCategories').onclick = e => {
+  const button = e.currentTarget;
+  button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+  render();
+};
 document.getElementById('compactCategory').onchange = e => {
   activeFilter = e.target.value;
   activeChampion = null;
