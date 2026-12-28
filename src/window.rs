@@ -2,6 +2,7 @@
 //! maximize and close buttons (`app.js`, "Window"). The page asks for what only the window can do with
 //! `window.ipc` messages ([`Control`]).
 
+use crate::mod_page::ModPage;
 use crate::session_end;
 use crate::win32::{is_shown, show, SW_HIDE, SW_SHOW, SW_SHOWNA, SW_SHOWNOACTIVATE};
 use magnolia::log;
@@ -18,7 +19,7 @@ pub const WINDOW_CLASS: &str = "SkinLabsWindow";
 
 /// What the page asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Control {
+pub enum Control {
     /// The page has loaded and wants to know whether the window is maximized.
     Ready,
     Minimize,
@@ -61,7 +62,15 @@ impl Control {
     }
 }
 
-enum UserEvent {
+pub enum UserEvent {
+    /// Open the page of a mod on its site.
+    Browse(String),
+    /// That page opens another one.
+    Follow(String),
+    /// It downloaded a mod, or could not.
+    Fetched(Option<std::path::PathBuf>),
+    /// The mod, and the address of its picture.
+    ModReady(std::path::PathBuf, String),
     Quit,
     DragState(bool),
     DropPaths(Vec<String>),
@@ -130,7 +139,11 @@ pub fn run(app: App) -> ! {
         .with_url(&app.url)
         .with_transparent(true)
         .with_ipc_handler(move |message| {
-            if let Some(control) = Control::parse(message.body()) {
+            if let Some(url) = message.body().strip_prefix("browse:") {
+                if magnolia::ui::is_mod_page(url) {
+                    let _ = proxy_ipc.send_event(UserEvent::Browse(url.to_string()));
+                }
+            } else if let Some(control) = Control::parse(message.body()) {
                 let _ = proxy_ipc.send_event(UserEvent::Control(control));
             }
         })
@@ -170,8 +183,18 @@ pub fn run(app: App) -> ! {
     let mut closing = false;
     // It could not be: the next time, the app closes all the same.
     let mut failed = false;
-    event_loop.run(move |event, _, control_flow| {
+    let mut mod_page: Option<ModPage> = None;
+    event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
+        // The rest is about the window of the app.
+        if let Event::WindowEvent { window_id, event, .. } = &event {
+            if *window_id != window.id() {
+                if *event == WindowEvent::CloseRequested {
+                    mod_page = None;
+                }
+                return;
+            }
+        }
         let tell_maximized = |maximized: bool| {
             let _ = webview.evaluate_script(&format!("window.magnolia?.maximized({maximized});"));
         };
@@ -234,6 +257,30 @@ pub fn run(app: App) -> ! {
                     let _ = window.drag_resize_window(direction);
                 }
             },
+            Event::UserEvent(UserEvent::Browse(url)) => {
+                mod_page = None;
+                match ModPage::open(target, &url, proxy_close.clone()) {
+                    Ok(page) => mod_page = Some(page),
+                    Err(e) => log::error(format!("the page of the mod could not be opened: {e:#}")),
+                }
+            }
+            Event::UserEvent(UserEvent::Follow(url)) => {
+                if let Some(page) = &mod_page {
+                    page.follow(&url);
+                }
+            }
+            Event::UserEvent(UserEvent::Fetched(file)) => match (file, &mod_page) {
+                (Some(file), Some(page)) => page.describe(file, proxy_close.clone()),
+                _ => {
+                    let _ = webview.evaluate_script("window.magnolia?.notFetched();");
+                }
+            },
+            Event::UserEvent(UserEvent::ModReady(file, image)) => {
+                mod_page = None;
+                window.set_focus();
+                let told = serde_json::json!({ "path": file, "image": image });
+                let _ = webview.evaluate_script(&format!("window.magnolia?.fetched({told});"));
+            }
             // Without taking the keyboard from what the user is doing.
             Event::UserEvent(UserEvent::NewVersion) if !closing => {
                 show(handle, if window.is_minimized() { SW_SHOWNOACTIVATE } else { SW_SHOWNA });

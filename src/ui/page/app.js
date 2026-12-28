@@ -18,6 +18,8 @@ let localPicking = false;
 let deleteTarget = null;
 let checkingContainers = false; // asked for in the settings
 let renderedGridKey = '';
+let coverTurn = 0; // in the address of the pictures: the browser would show the ones it has
+const freshCovers = () => { coverTurn += 1; renderedGridKey = ''; };
 const rendered = {}; // what `banners`, `messages` and `championGroup` show
 const dismissed = new Set(); // texts the user dismissed
 let updating = false; // the new version is being downloaded
@@ -593,7 +595,7 @@ function renderChampion(c, itsMods) {
   const on = itsMods.filter(isOn).length;
   const withPicture = itsMods.find(m => m.has_thumb);
   const picture = c ? `/champion/${encodeURIComponent(c)}`
-    : withPicture && `/api/thumb/${encodeURIComponent(withPicture.id)}`;
+    : withPicture && `/api/thumb/${encodeURIComponent(withPicture.id)}?v=${coverTurn}`;
   return `
     <button class="champion ${on ? 'enabled' : ''}" data-champion="${esc(c)}">
       <span class="champion-face">${esc(championName(c).slice(0, 2))}${picture ? `<img src="${picture}" alt="" draggable="false" onerror="this.remove()" />` : ''}</span>
@@ -615,7 +617,7 @@ function renderCard(m) {
   else subParts.push(fmtMb(m.file_size));
 
   const preview = m.has_thumb
-    ? `<img src="/api/thumb/${encodeURIComponent(m.id)}" alt="" draggable="false" />`
+    ? `<img src="/api/thumb/${encodeURIComponent(m.id)}?v=${coverTurn}" alt="" draggable="false" />`
     : `<div class="card-placeholder"><div class="glyph">${esc((m.champion || m.name || '?').slice(0, 2))}</div><div style="font-size:0.72rem">${esc(fmtMb(m.file_size))}</div></div>`;
 
   return `
@@ -739,17 +741,32 @@ coverFile.onchange = async () => {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) throw Error();
     const bitmap = await createImageBitmap(file);
     if (coverFile.files[0] !== file) { bitmap.close(); return; }
-    const size = Math.min(bitmap.width, bitmap.height);
-    const ctx = cover.getContext('2d');
-    ctx.clearRect(0, 0, 240, 240);
-    ctx.drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, 240, 240);
-    bitmap.close();
+    drawCover(bitmap, cover.getContext('2d'));
     cover.hidden = false;
   } catch {
     coverFile.value = '';
     error.textContent = 'Escolha uma imagem PNG, JPEG ou WebP de até 10 MB.';
   }
 };
+// The middle of a picture, as the square a cover is.
+function drawCover(bitmap, ctx) {
+  const size = Math.min(bitmap.width, bitmap.height);
+  ctx.clearRect(0, 0, 240, 240);
+  ctx.drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, 240, 240);
+  bitmap.close();
+}
+// The picture of its page becomes the cover of a mod. Without it, the one in the mod stays.
+async function coverFromPage(id, url) {
+  try {
+    const { data } = await api('POST', '/api/page-image', { url });
+    const ctx = new OffscreenCanvas(240, 240).getContext('2d');
+    drawCover(await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))])), ctx);
+    await ask('/api/mod', { id, cover: Array.from(ctx.getImageData(0, 0, 240, 240).data) });
+    freshCovers();
+  } catch (e) {
+    logError(`cover from the page: ${e.message}`);
+  }
+}
 let editTarget = null;
 window.openModSettings = (id) => {
   const m = findMod(id);
@@ -771,7 +788,7 @@ document.getElementById('modForm').onsubmit = async (e) => {
   if (!cover.hidden) body.cover = Array.from(cover.getContext('2d').getImageData(0, 0, 240, 240).data);
   if (await act('/api/mod', body, 'modError')) {
     closeDialog();
-    if (body.cover) { renderedGridKey = ''; render(); }
+    if (body.cover) { freshCovers(); render(); }
   }
 };
 
@@ -818,9 +835,9 @@ document.getElementById('modNewer').onclick = async () => {
   if (await act('/api/find-newer', { id: editTarget.id }, 'modError')) closeDialog();
 };
 
-async function importPaths(paths, source = 'paths', url) {
+async function importPaths(paths, source = 'paths', url, image) {
   if (localImporting || (source === 'paths' && !paths?.length)) return;
-  document.querySelector('#busyOverlay .busy-title').textContent = source === 'link' ? 'Baixando e verificando com o Defender…' : 'Adicionando…';
+  document.querySelector('#busyOverlay .busy-title').textContent = source === 'link' || source === 'page' ? 'Baixando e verificando com o Defender…' : 'Adicionando…';
   localImporting = true;
   localProblems = [];
   render();
@@ -830,6 +847,7 @@ async function importPaths(paths, source = 'paths', url) {
   } catch (e) {
     imported.problems.push({ text: e.message, details: '' });
   }
+  if (image && imported.new.length === 1) await coverFromPage(imported.new[0].id, image);
   localImporting = false;
   if (source === 'link' && imported.problems.length) {
     render();
@@ -865,8 +883,15 @@ window.triggerImport = () => {
 document.getElementById('sourceForm').onsubmit = e => {
   e.preventDefault();
   closeDialog();
-  importPaths([], 'link', sourceUrl.value);
+  const url = sourceUrl.value.trim();
+  if (window.ipc && /^https:\/\/(www\.)?(runeforge\.dev|divineskins\.gg)([/?#]|$)/i.test(url) && !/\.(fantome|modpkg|zip)([?#]|$)/i.test(url)) {
+    window.ipc.postMessage(`browse:${url}`);
+    toast('Clique em Download na página que abriu. O mod entra aqui sozinho.');
+  } else importPaths([], 'link', url);
 };
+// What the window with the page of a mod got (mod_page.rs).
+window.magnolia.fetched = ({ path, image }) => importPaths([], 'page', path, image);
+window.magnolia.notFetched = () => fail('O arquivo não era um mod, ou o download não terminou. Tente de novo na página do mod.');
 document.getElementById('fromFolder').onclick = () => {
   closeDialog();
   importPaths([], 'folder');

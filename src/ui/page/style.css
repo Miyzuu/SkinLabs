@@ -312,7 +312,7 @@ main {
 }
 /* What was just said stays in view, wherever the list is scrolled to. */
 #messages { position: sticky; top: 0.75rem; z-index: 30; }
-#messages .banner { box-shadow: 0 0 0 1rem var(--background); }
+#messages .banner { box-shadow: 0 10px 24px -8px #0006; }
 #messages .banner-error { background: color-mix(in oklch, var(--destructive) 12%, var(--background)); }
 #messages .banner-warn { background: color-mix(in oklch, #f59e0b 12%, var(--background)); }
 .banner p { margin: 0; }

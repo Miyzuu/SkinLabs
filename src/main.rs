@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod mod_page;
 mod session_end;
 mod setup;
 mod single_instance;

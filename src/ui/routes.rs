@@ -166,6 +166,8 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
         }
         "/api/import-paths" => with_body(import),
         "/api/import-link" => with_body(|app, body| super::sources::download(app, text(body, "url"))),
+        "/api/import-page" => with_body(|app, body| super::sources::from_page(app, text(body, "url"))),
+        "/api/page-image" => with_body(|_, body| super::sources::picture(text(body, "url")).map_err(invalid)),
         "/api/import-folder" => super::sources::folder(app),
         "/api/patcher/start" => client::refuse_when_stopped(app)
             .and_then(|()| spawn_apply_job(app.clone()).map_err(not_now))

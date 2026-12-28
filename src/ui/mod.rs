@@ -43,6 +43,7 @@ pub use client::VERSION;
 pub use close::Stopped;
 pub use dialogs::pick_folder;
 pub use pengu::leave_client;
+pub use sources::{downloads_dir, is_mod_page};
 
 use anyhow::{Context, Result};
 use state::SharedApp;
