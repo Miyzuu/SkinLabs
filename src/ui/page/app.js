@@ -965,6 +965,27 @@ document.getElementById('patcherBtn').onclick = () => {
   if (state) act(state.patcher_active ? '/api/patcher/stop' : '/api/patcher/start');
 };
 
+// Between cards and rows, each mod on the screen moves to its new place.
+function showAs(rows) {
+  const content = document.getElementById('content');
+  const change = () => content.classList.toggle('rows', rows);
+  if (content.classList.contains('rows') === rows) return;
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return void change();
+  const cards = [...content.querySelectorAll('.card')].slice(0, 24);
+  cards.forEach((c, i) => {
+    c.style.viewTransitionName = `mod-${i}`;
+    c.style.viewTransitionClass = 'mod';
+  });
+  // The header stays over the cards that move below it.
+  document.documentElement.classList.add('moving');
+  const move = document.startViewTransition(change);
+  move.ready.catch(() => {}); // the window was hidden meanwhile
+  move.finished.finally(() => {
+    document.documentElement.classList.remove('moving');
+    cards.forEach((c) => { c.style.viewTransitionName = c.style.viewTransitionClass = ''; });
+  });
+}
+
 // Category filters
 for (const id of ['statusFilters', 'viewButtons']) {
   const group = document.getElementById(id);
@@ -976,7 +997,7 @@ for (const id of ['statusFilters', 'viewButtons']) {
       item.setAttribute('aria-pressed', String(item === choice));
     }
     if (choice.dataset.view) {
-      document.getElementById('content').classList.toggle('rows', choice.dataset.view === 'rows');
+      showAs(choice.dataset.view === 'rows');
     } else {
       statusFilter = choice.dataset.status;
       activeChampion = null;

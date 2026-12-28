@@ -1141,6 +1141,14 @@ button.card-gear { border-radius: 9px; }
 .overlay.open .modal { animation: rise .24s cubic-bezier(.2, .8, .2, 1); }
 .btn:active:not(:disabled) { transform: scale(.97); }
 #themeBtn svg { animation: turn .4s cubic-bezier(.2, .8, .2, 1); }
+::view-transition-group(.mod) { animation-duration: .38s; animation-timing-function: cubic-bezier(.3, .8, .2, 1); }
+::view-transition-old(.mod), ::view-transition-new(.mod) { height: 100%; object-fit: cover; object-position: left top; animation-duration: .24s; }
+.moving header { view-transition-name: header; }
+::view-transition-group(header) { z-index: 2; animation: none; }
+#viewButtons .active svg, #layoutGroup .active svg { animation: pop .34s cubic-bezier(.2, 1.4, .4, 1); }
+#viewButtons button:hover svg, #layoutGroup button:hover svg { transform: scale(1.14); }
+#viewButtons svg, #layoutGroup svg { transition: transform .18s ease, color .18s ease; }
+@keyframes pop { from { transform: scale(.55); } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 @keyframes turn { from { opacity: 0; transform: rotate(-90deg) scale(.6); } }
 @media (prefers-reduced-motion: reduce) {
