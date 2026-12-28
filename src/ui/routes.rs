@@ -258,13 +258,7 @@ pub(super) fn unless_league_runs(app: &SharedApp) -> Result<(), Refused> {
 /// The plugins of the League client, after what was asked for.
 fn plugins(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
     let on = body.get("on").and_then(Value::as_bool).unwrap_or(false);
-    match text(body, "do") {
-        "power" => client::set_plugins(app, on),
-        "toggle" => pengu::toggle(&app.state_dir, text(body, "name"), on),
-        "folder" => pengu::open_folder(&app.state_dir),
-        _ => Ok(()),
-    }
-    .map_err(not_now)?;
+    pengu::act(app, text(body, "do"), text(body, "name"), on).map_err(not_now)?;
     Ok(pengu::view(&app.state_dir))
 }
 

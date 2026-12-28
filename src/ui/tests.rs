@@ -1318,7 +1318,7 @@ fn plugins_of_the_client() {
         ("core.dll", ""),
         ("config", "OptimizeClient=true\nplugins_dir=D:\\x\n"),
         ("datastore", "saved"),
-        ("plugins/a.js_", "/** @author Ana */"),
+        ("plugins/a.js_", "/** @author Ana */\n// @link https://a.example/\"x"),
         ("plugins/theme/index.js", ""),
         ("plugins/theme/assets/x.css", "x"),
         ("plugins/@bob/tool/index.js", ""),
@@ -1334,24 +1334,35 @@ fn plugins_of_the_client() {
     write_plugin(&plugins, "http://127.0.0.1:1", "tok").unwrap();
     let adopt = || adopt(&theirs.join("core.dll"), &theirs.join("plugins"), &plugins).unwrap();
     adopt();
+    // An installed Pengu Loader may be in use on this PC: only folders of the test are looked at.
+    let seen = || plugins_in(&plugins);
     let listed = || -> Vec<(String, bool)> {
-        let list = view(&dir)["plugins"].as_array().unwrap().clone();
+        let list = seen().as_array().unwrap().clone();
         list.iter().map(|p| (p["name"].as_str().unwrap().to_string(), p["enabled"].as_bool().unwrap())).collect()
     };
     let named = |want: [(&str, bool); 4]| want.map(|(n, on)| (n.to_string(), on)).to_vec();
     assert_eq!(listed(), named([("SkinLabs", true), ("@bob/tool", true), ("a.js", false), ("theme", true)]));
-    assert_eq!(view(&dir)["plugins"][2]["author"], "Ana");
+    assert_eq!(seen()[2]["author"], "Ana");
     assert_ne!(fs::read_to_string(plugins.join("SkinLabs/index.js")).unwrap(), "old");
     assert!(plugins.join("theme/assets/x.css").is_file());
     assert_eq!(fs::read_to_string(home(&dir).join("config")).unwrap(), "OptimizeClient=true\n");
     assert_eq!(fs::read_to_string(home(&dir).join("datastore")).unwrap(), "saved");
+    assert_eq!((&seen()[2]["link"], &seen()[3]["link"]), (&true.into(), &false.into()));
+    let (low, fast) = ("SuperLowSpecMode", "OptimizeClient");
+    assert!(option(&home(&dir), fast, true) && !option(&home(&dir), low, false));
+    set_option(&home(&dir), low, true).unwrap();
+    set_option(&home(&dir), fast, false).unwrap();
+    assert!(!option(&home(&dir), fast, true) && option(&home(&dir), low, false));
+    assert!(set_option(&home(&dir), "plugins_dir", true).is_err());
+    assert_eq!(credentials("LeagueClient:39024:49995:aB-_9:https"), Some((49995, "aB-_9")));
+    assert!(credentials("LeagueClient:1:2:a\"b:https").is_none() && credentials("").is_none());
     // What is turned off stays off: at the next start, and when the plugins are copied again.
-    toggle(&dir, "SkinLabs", false).unwrap();
-    toggle(&dir, "a.js", true).unwrap();
+    toggle(&plugins, "SkinLabs", false).unwrap();
+    toggle(&plugins, "a.js", true).unwrap();
     write_plugin(&plugins, "http://127.0.0.1:2", "tok").unwrap();
     adopt();
     assert_eq!(listed(), named([("SkinLabs", false), ("@bob/tool", true), ("a.js", true), ("theme", true)]));
-    assert!(toggle(&dir, "../config", true).is_err());
+    assert!(toggle(&plugins, "../config", true).is_err());
     assert!(command(&dir).starts_with("rundll32 \"") && command(&dir).ends_with("core.dll\", #6000 "));
     let _ = fs::remove_dir_all(&dir);
 }

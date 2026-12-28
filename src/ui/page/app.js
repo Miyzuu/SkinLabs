@@ -1045,39 +1045,80 @@ document.getElementById('content').onclick = (e) => {
   page.scrollTop = tile ? 0 : championsScroll;
 };
 
-// Plugins of the League client
-let pluginsOn = false;
-async function plugins(what, more) {
-  const error = document.getElementById('pluginsError');
-  const power = document.getElementById('pluginsPower');
-  error.textContent = '';
-  power.disabled = true;
-  try {
-    const p = await api('POST', '/api/plugins', { do: what, ...more });
-    pluginsOn = p.active;
-    power.textContent = p.active ? 'Desligar' : 'Ligar';
-    document.getElementById('pluginsStatus').textContent = p.active
-      ? 'Ligados. As mudanças valem na próxima vez que o cliente do LoL abrir.'
-      : p.other ? 'O Pengu Loader instalado está em uso. Ao ligar, o SkinLabs assume o lugar dele e copia os plugins. O Windows pede permissão de administrador.'
-        : 'Desligados. O Windows pede permissão de administrador para ligar.';
-    document.getElementById('pluginsList').innerHTML = p.plugins.map(x =>
-      `<label class="plugin"><input type="checkbox" data-plugin="${esc(x.name)}" ${x.enabled ? 'checked' : ''}/><span>${esc(x.name)}</span><small>${esc(x.author)}</small></label>`).join('');
-  } catch (e) {
-    error.textContent = e.message;
+// The tabs: the library, and the plugins of the League client.
+const pluginPart = id => document.getElementById('plugins' + id);
+document.getElementById('tabs').onclick = e => {
+  const tab = e.target.closest('button')?.dataset.tab;
+  if (!tab) return;
+  for (const b of document.querySelectorAll('[data-tab]')) {
+    b.classList.toggle('active', b.dataset.tab === tab);
+    b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
   }
-  power.disabled = false;
+  const inPlugins = tab === 'plugins';
+  document.getElementById('libraryTab').hidden = inPlugins;
+  pluginPart('Tab').hidden = !inPlugins;
+  for (const id of ['folderBtn', 'importBtn']) document.getElementById(id).hidden = inPlugins;
+  document.querySelector('.page').scrollTop = 0;
+  if (inPlugins) plugins('list');
+};
+let pluginState = null;
+let pluginsBusy = false;
+const setSwitch = (el, on) => el.setAttribute('aria-checked', String(on));
+/** Ask for `what`, then show the plugins as they are. True when it was done. */
+async function plugins(what, more) {
+  if (pluginsBusy) return false;
+  pluginsBusy = true;
+  let done = true;
+  pluginPart('Error').textContent = '';
+  try {
+    pluginState = await api('POST', '/api/plugins', { do: what, ...more });
+  } catch (e) {
+    pluginPart('Error').textContent = e.message;
+    done = false;
+  }
+  pluginsBusy = false;
+  if (pluginState) showPlugins(pluginState);
+  return done;
 }
-document.getElementById('pluginsBtn').onclick = () => {
-  openDialog('pluginsOverlay');
-  plugins('list');
-};
-document.getElementById('pluginsPower').onclick = async () => {
-  await plugins('power', { on: !pluginsOn });
+function showPlugins(p) {
+  setSwitch(pluginPart('Power'), p.active);
+  pluginPart('Status').textContent = p.active ? 'Ligado pelo SkinLabs.'
+    : p.other ? 'O Pengu Loader instalado está em uso, e esta aba já controla os plugins dele. Ligue para o SkinLabs assumir o lugar dele, com cópia dos plugins.'
+      : 'Desligado. O Windows pede permissão de administrador para ligar.';
+  document.querySelectorAll('[data-option]').forEach(b => setSwitch(b, p.options[b.dataset.option]));
+  pluginPart('Restart').disabled = !p.running;
+  const on = p.plugins.filter(x => x.enabled).length;
+  pluginPart('Count').textContent = `${p.plugins.length} disponíveis · ${on} ligados · mudanças valem quando o cliente reinicia`;
+  const focused = document.activeElement?.dataset.plugin;
+  pluginPart('List').innerHTML = p.plugins.map(x => {
+    const by = x.author ? (x.author.includes('#') ? x.author : '@' + x.author) : x.link ? 'Site' : '';
+    return `<div class="plugin"><div>${esc(x.name)}</div>${x.link ? `<button class="plugin-by" data-link="${esc(x.name)}" title="Abrir o site do plugin">${esc(by)}</button>` : `<span class="plugin-by">${esc(by)}</span>`}
+      <button class="switch" role="switch" aria-checked="${x.enabled}" aria-label="${esc(x.name)}" data-plugin="${esc(x.name)}"><span class="switch-thumb"></span></button></div>`;
+  }).join('') || '<p>Nenhum plugin na pasta.</p>';
+  if (focused) [...document.querySelectorAll('[data-plugin]')].find(b => b.dataset.plugin === focused)?.focus();
+}
+const isChecked = el => el.getAttribute('aria-checked') === 'true';
+function restartClient(why) {
+  if (pluginState?.running && confirm(`${why}Reiniciar o cliente do LoL agora? A janela dele fecha e abre de novo. Não faça isso durante a seleção de campeões.`)) plugins('restart');
+}
+pluginPart('Power').onclick = async () => {
+  if (!pluginState || !await plugins('power', { on: !pluginState.active })) return;
   refresh();
+  restartClient('Pronto. ');
 };
-document.getElementById('pluginsFolder').onclick = () => plugins('folder');
-document.getElementById('pluginsReload').onclick = () => plugins('list');
-document.getElementById('pluginsList').onchange = e => plugins('toggle', { name: e.target.dataset.plugin, on: e.target.checked });
+pluginPart('Restart').onclick = () => restartClient('');
+pluginPart('Folder').onclick = () => plugins('folder');
+pluginPart('Reload').onclick = () => plugins('list');
+pluginPart('About').onclick = () => plugins('about');
+pluginPart('Options').onclick = e => {
+  const b = e.target.closest('[data-option]');
+  if (b) plugins('option', { name: b.dataset.option, on: !isChecked(b) });
+};
+pluginPart('List').onclick = e => {
+  const b = e.target.closest('button');
+  if (b?.dataset.link) plugins('link', { name: b.dataset.link });
+  else if (b) plugins('toggle', { name: b.dataset.plugin, on: !isChecked(b) });
+};
 
 // Settings dialog
 function openSettings() {

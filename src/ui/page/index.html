@@ -18,6 +18,10 @@
         <svg viewBox="0 0 22 36" aria-hidden="true"><path d="M3 1v27h16M13 21l6 7-6 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <h1>SkinLabs</h1>
       </div>
+      <nav id="tabs" class="filter-group" aria-label="Áreas do app">
+        <button class="filter-btn active" data-tab="library" aria-pressed="true">Skins</button>
+        <button class="filter-btn" data-tab="plugins" aria-pressed="false">Plugins</button>
+      </nav>
 
       <div class="actions">
         <button id="patcherBtn" class="btn btn-outline" title="Liga ou desliga os mods no jogo">
@@ -28,10 +32,6 @@
         <button id="folderBtn" aria-label="Pasta" title="Abrir pasta da biblioteca" class="btn btn-outline">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           <span class="label">Pasta</span>
-        </button>
-        <button id="pluginsBtn" aria-label="Plugins" title="Plugins do cliente do LoL" class="btn btn-outline">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>
-          <span class="label">Plugins</span>
         </button>
         <button id="importBtn" aria-label="Adicionar skin" title="Adicionar skin" class="btn btn-primary">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -63,7 +63,7 @@
   </div>
 
   <div class="page">
-  <main class="container">
+  <main class="container" id="libraryTab">
     <aside class="library-rail">
       <h2>Categorias</h2>
       <select id="compactCategory" class="input" aria-label="Categoria"></select>
@@ -111,6 +111,42 @@
 
     <div id="content"></div>
     </section>
+  </main>
+  <!-- Plugins of the League client (Pengu Loader) -->
+  <main class="container" id="pluginsTab" hidden>
+    <div class="toolbar">
+      <div><h2>Plugins</h2><span id="pluginsCount" class="count-text"></span></div>
+      <div class="toolbar-right">
+        <button id="pluginsFolder" class="btn btn-outline">Abrir pasta</button>
+        <button id="pluginsReload" class="btn btn-outline">Atualizar</button>
+        <button id="pluginsRestart" class="btn btn-outline" title="Recarrega o cliente do LoL com os plugins escolhidos">Reiniciar cliente</button>
+      </div>
+    </div>
+    <p id="pluginsError" class="banner banner-warn" role="alert"></p>
+    <div class="plugin-columns">
+      <section id="pluginsList" class="plugin-box" aria-label="Plugins disponíveis"></section>
+      <div>
+        <section class="plugin-box">
+          <div class="plugin"><div><strong>Carregar plugins no LoL</strong><p id="pluginsStatus" role="status"></p></div>
+            <button id="pluginsPower" class="switch" role="switch" aria-checked="false" aria-label="Carregar plugins no LoL"><span class="switch-thumb"></span></button></div>
+        </section>
+        <section class="plugin-box" id="pluginsOptions">
+          <h3>Opções</h3>
+          <div class="plugin"><div>Otimizar cliente<p>Desliga recursos sem uso e tarefas em segundo plano. Recomendado.</p></div>
+            <button class="switch" role="switch" aria-checked="false" aria-label="Otimizar cliente" data-option="OptimizeClient"><span class="switch-thumb"></span></button></div>
+          <div class="plugin"><div>Modo super econômico<p>Desliga transições e animações do cliente. Ajuda PCs fracos, mas pode causar problemas.</p></div>
+            <button class="switch" role="switch" aria-checked="false" aria-label="Modo super econômico" data-option="SuperLowSpecMode"><span class="switch-thumb"></span></button></div>
+        </section>
+        <section class="plugin-box">
+          <h3>Atalhos no cliente do LoL</h3>
+          <p><kbd>F12</kbd> ferramentas de desenvolvedor</p>
+          <p><kbd>Ctrl+Shift+R</kbd> recarregar</p>
+          <p><kbd>Ctrl+Shift+Enter</kbd> reiniciar</p>
+        </section>
+        <p class="plugin-note">Para adicionar, coloque o plugin na pasta e clique em Atualizar. Plugins têm acesso à sua conta no cliente: use só os de quem você confia.</p>
+        <button id="pluginsAbout" class="btn btn-ghost btn-xs">Baseado no Pengu Loader 1.1.6</button>
+      </div>
+    </div>
   </main>
   </div>
 
@@ -258,25 +294,6 @@
         <button type="submit" class="btn btn-primary">Salvar</button>
       </div>
     </form>
-  </div>
-
-  <!-- Plugins of the League client -->
-  <div id="pluginsOverlay" class="overlay">
-    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="pluginsTitle" tabindex="-1">
-      <div class="modal-head">
-        <h2 id="pluginsTitle">Plugins do cliente</h2>
-        <button id="pluginsPower" class="btn btn-primary">Ligar</button>
-      </div>
-      <p class="hint" id="pluginsStatus" role="status"></p>
-      <div id="pluginsList"></div>
-      <p class="hint">Para adicionar, abra a pasta e coloque nela plugins feitos para o Pengu Loader. Eles rodam dentro do cliente com acesso à sua conta: use só os de quem você confia.</p>
-      <p id="pluginsError" class="error" role="alert"></p>
-      <div class="modal-actions">
-        <button id="pluginsFolder" class="btn btn-outline">Abrir pasta</button>
-        <button id="pluginsReload" class="btn btn-outline">Atualizar</button>
-        <button data-close class="btn btn-primary">Pronto</button>
-      </div>
-    </section>
   </div>
 
   <!-- Settings Dialog -->

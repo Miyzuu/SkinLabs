@@ -1102,6 +1102,25 @@ button.card-gear { width: 32px; height: 32px; }
 #driveVersions { width: 100%; color-scheme: dark; }
 #cloudNotice:empty { display: none; }
 
+/* Tabs, and the one of the plugins */
+main.container[hidden], .actions [hidden], #pluginsError:empty { display: none; }
+#tabs { app-region: no-drag; margin-right: auto; flex-shrink: 0; }
+#pluginsTab { display: block; }
+#pluginsTab[hidden] { display: none; }
+.plugin-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+.plugin-box { border: 1px solid var(--border); background: var(--glass); box-shadow: var(--edge); border-radius: 16px; padding: 10px 18px; margin-bottom: 14px; font-size: 13px; }
+.plugin-box h3 { font-size: 13px; margin: 6px 0; color: var(--muted-foreground); }
+.plugin-box p, .plugin-note { font-size: 12px; line-height: 1.5; margin: 4px 0; color: var(--muted-foreground); }
+.plugin { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.plugin + .plugin { border-top: 1px solid var(--border); }
+.plugin > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plugin .switch { flex-shrink: 0; }
+.plugin-by { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 12px; color: var(--muted-foreground); }
+button.plugin-by { background: none; border: 0; padding: 4px; color: var(--primary); cursor: pointer; }
+button.plugin-by:hover { text-decoration: underline; }
+kbd { font: 11px ui-monospace, Consolas, monospace; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; color: var(--foreground); }
+@media (max-width: 880px) { .plugin-columns { grid-template-columns: 1fr; } }
+
 /* The window (window.rs makes it see-through): slightly round, over the blurred view of what is behind it (win32.rs). */
 html { background: transparent; }
 .app body {
