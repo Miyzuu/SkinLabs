@@ -187,6 +187,7 @@ async function refresh() {
       if (before === answers) {
         state = applyPendingToggles(s);
         render();
+        if (!railAsked) { railAsked = true; plugins('list'); }
       }
     }
   } catch (e) {
@@ -290,6 +291,7 @@ function render() {
   // Only an import covers the page: the mods in the game are changed in the background.
   document.getElementById('busyOverlay').classList.toggle('open', localImporting);
   blockBehind();
+  document.getElementById('version').textContent = `v${state.client.version}`;
   offerUpdate();
 
   const filterGroup = document.getElementById('filterGroup');
@@ -974,24 +976,43 @@ document.getElementById('patcherBtn').onclick = () => {
   if (state) act(state.patcher_active ? '/api/patcher/stop' : '/api/patcher/start');
 };
 
-// Between cards and rows, each mod on the screen moves to its new place.
+// Between cards and rows, each mod on the screen moves to its new place, one after the other: its picture flies
+// ahead, its name follows, and the rest fades from one shape to the other. The card itself is drawn by the style
+// sheet meanwhile: a picture of it would be stretched.
+let lastMove = null;
 function showAs(rows) {
   const content = document.getElementById('content');
   const change = () => content.classList.toggle('rows', rows);
   if (content.classList.contains('rows') === rows) return;
   if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return void change();
-  const cards = [...content.querySelectorAll('.card')].slice(0, 24);
-  cards.forEach((c, i) => {
-    c.style.viewTransitionName = `mod-${i}`;
-    c.style.viewTransitionClass = 'mod';
+  const parts = { mod: '', rest: '.card-footer', pic: '.card-preview', name: '.card-title' };
+  const each = (card, set) => Object.entries(parts).forEach(([kind, inside]) => set((inside ? card.querySelector(inside) : card).style, kind));
+  const cards = [...content.querySelectorAll('.card')];
+  const clear = () => cards.forEach(c => each(c, (style) => { style.viewTransitionName = style.viewTransitionClass = ''; }));
+  const moving = new Set();
+  const nameSeen = () => cards.forEach((c, i) => {
+    const { top, bottom } = c.getBoundingClientRect();
+    if (bottom < 0 || top > innerHeight) return;
+    moving.add(i);
+    each(c, (style, kind) => { style.viewTransitionName = `${kind}-${i}`; style.viewTransitionClass = kind; });
   });
+  clear();
+  nameSeen();
   // The header stays over the cards that move below it.
   document.documentElement.classList.add('moving');
-  const move = document.startViewTransition(change);
-  move.ready.catch(() => {}); // the window was hidden meanwhile
+  const move = lastMove = document.startViewTransition(() => { change(); nameSeen(); });
+  move.ready.then(() => {
+    const order = [...moving].sort((a, b) => rows ? a - b : b - a);
+    const after = { mod: 0, pic: 20, name: 60, rest: 90 };
+    for (const a of document.getAnimations()) {
+      const [, kind, i] = /^::view-transition.*\((mod|rest|pic|name)-(\d+)\)$/.exec(a.effect.pseudoElement || '') || [];
+      if (kind) a.effect.updateTiming({ delay: after[kind] + Math.min(order.indexOf(+i) * 28, 260) });
+    }
+  }).catch(() => {}); // the window was hidden, or the view changed again meanwhile
   move.finished.finally(() => {
+    if (move !== lastMove) return;
     document.documentElement.classList.remove('moving');
-    cards.forEach((c) => { c.style.viewTransitionName = c.style.viewTransitionClass = ''; });
+    clear();
   });
 }
 
@@ -1071,6 +1092,8 @@ document.getElementById('tabs').onclick = e => {
 };
 let pluginState = null;
 let pluginsBusy = false;
+let railAsked = false; // the plugins, for the list beside the library
+const railNames = new Set(); // what that list shows: once on, a plugin stays there to be turned on again
 const setSwitch = (el, on) => el.setAttribute('aria-checked', String(on));
 /** Ask for `what`, then show the plugins as they are. True when it was done. */
 async function plugins(what, more) {
@@ -1082,6 +1105,7 @@ async function plugins(what, more) {
     pluginState = await api('POST', '/api/plugins', { do: what, ...more });
   } catch (e) {
     pluginPart('Error').textContent = e.message;
+    if (what === 'toggle' && pluginPart('Tab').hidden) toast(e.message);
     done = false;
   }
   pluginsBusy = false;
@@ -1097,14 +1121,29 @@ function showPlugins(p) {
   pluginPart('Restart').disabled = !p.running;
   const on = p.plugins.filter(x => x.enabled).length;
   pluginPart('Count').textContent = `${p.plugins.length} disponíveis · ${on} ligados · mudanças valem quando o cliente reinicia`;
-  const focused = document.activeElement?.dataset.plugin;
+  showRailPlugins(p.plugins, on);
+  const focused = pluginPart('List').contains(document.activeElement) && document.activeElement.dataset.plugin;
   pluginPart('List').innerHTML = p.plugins.map(x => {
     const by = x.author ? (x.author.includes('#') ? x.author : '@' + x.author) : x.link ? 'Site' : '';
     return `<div class="plugin"><div>${esc(x.name)}</div>${x.link ? `<button class="plugin-by" data-link="${esc(x.name)}" title="Abrir o site do plugin">${esc(by)}</button>` : `<span class="plugin-by">${esc(by)}</span>`}
       <button class="switch" role="switch" aria-checked="${x.enabled}" aria-label="${esc(x.name)}" data-plugin="${esc(x.name)}"><span class="switch-thumb"></span></button></div>`;
   }).join('') || '<p>Nenhum plugin na pasta.</p>';
-  if (focused) [...document.querySelectorAll('[data-plugin]')].find(b => b.dataset.plugin === focused)?.focus();
+  if (focused) [...pluginPart('List').querySelectorAll('[data-plugin]')].find(b => b.dataset.plugin === focused)?.focus();
 }
+// Beside the library: the plugins that are on, only to turn off and on. All the rest is in their tab.
+function showRailPlugins(all, on) {
+  const list = document.getElementById('railList');
+  const before = railNames.size;
+  all.filter(x => x.enabled).forEach(x => railNames.add(x.name));
+  const shown = all.filter(x => railNames.has(x.name));
+  document.getElementById('railPlugins').hidden = !shown.length;
+  document.getElementById('railCount').textContent = on;
+  if (railNames.size !== before || shown.length !== list.children.length) {
+    list.innerHTML = shown.map(x => `<div class="rail-plugin"><span title="${esc(x.name)}">${esc(x.name.replace(/\.js$/, ''))}</span><button class="switch" role="switch" aria-label="${esc(x.name)}" title="Vale quando o cliente do LoL reiniciar" data-plugin="${esc(x.name)}"><span class="switch-thumb"></span></button></div>`).join('');
+  }
+  shown.forEach((x, i) => setSwitch(list.children[i].lastElementChild, x.enabled));
+}
+document.getElementById('railManage').onclick = () => document.querySelector('[data-tab="plugins"]').click();
 const isChecked = el => el.getAttribute('aria-checked') === 'true';
 function restartClient(why) {
   if (pluginState?.running && confirm(`${why}Reiniciar o cliente do LoL agora? A janela dele fecha e abre de novo. Não faça isso durante a seleção de campeões.`)) plugins('restart');
@@ -1122,7 +1161,7 @@ pluginPart('Options').onclick = e => {
   const b = e.target.closest('[data-option]');
   if (b) plugins('option', { name: b.dataset.option, on: !isChecked(b) });
 };
-pluginPart('List').onclick = e => {
+document.getElementById('railList').onclick = pluginPart('List').onclick = e => {
   const b = e.target.closest('button');
   if (b?.dataset.link) plugins('link', { name: b.dataset.link });
   else if (b) plugins('toggle', { name: b.dataset.plugin, on: !isChecked(b) });

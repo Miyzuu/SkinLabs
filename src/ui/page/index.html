@@ -64,12 +64,18 @@
 
   <div class="page">
   <main class="container" id="libraryTab">
+    <div class="rail">
     <aside class="library-rail">
-      <h2>Categorias</h2>
       <select id="compactCategory" class="input" aria-label="Categoria"></select>
       <nav class="filter-group" id="filterGroup" aria-label="Categorias"></nav>
       <label class="empty-toggle"><input id="showEmpty" type="checkbox">Mostrar vazias</label>
     </aside>
+    <aside class="library-rail" id="railPlugins" aria-label="Plugins ativos" hidden>
+      <div class="rail-head">Plugins ativos<span id="railCount"></span></div>
+      <div id="railList"></div>
+      <button id="railManage" class="btn btn-ghost btn-xs" title="Adicionar, alterar e ver todos">Gerenciar plugins</button>
+    </aside>
+    </div>
     <section class="library-body">
     <div class="toolbar">
       <div><h2>Biblioteca</h2><span id="countText" class="count-text"></span></div>
@@ -149,6 +155,8 @@
     </div>
   </main>
   </div>
+
+  <small id="version" aria-label="Versão do SkinLabs"></small>
 
   <!-- Drag & Drop Overlay -->
   <div id="dragOverlay" class="overlay drag-overlay">
