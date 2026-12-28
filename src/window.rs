@@ -7,11 +7,13 @@ use crate::session_end;
 use crate::win32::{is_shown, show, SW_HIDE, SW_SHOW, SW_SHOWNA, SW_SHOWNOACTIVATE};
 use magnolia::log;
 use magnolia::ui::{App, Stopped};
-use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Icon, ResizeDirection, Theme, WindowBuilder};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
 use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
 /// Class of the app's window, by which a second start finds it.
@@ -115,26 +117,36 @@ pub fn run(app: App) -> ! {
 
     let mut wb = WindowBuilder::new()
         .with_title("SkinLabs")
+        .with_visible(false)
         .with_min_inner_size(LogicalSize::new(720.0, 520.0))
         .with_theme(Some(Theme::Dark))
         .with_decorations(false)
         .with_transparent(true)
         .with_undecorated_shadow(true)
         .with_window_classname(WINDOW_CLASS);
-    if let Some(monitor) = event_loop.primary_monitor() {
-        let screen = monitor.size().to_logical(monitor.scale_factor());
-        let size = initial_size(screen);
-        wb = wb.with_inner_size(size).with_position(LogicalPosition::new(
-            (screen.width - size.width) / 2.0,
-            (screen.height - size.height) / 2.0,
-        ));
-    }
     if let Some(icon) = build_app_icon() {
         wb = wb.with_window_icon(Some(icon));
     }
     let window = wb.build(&event_loop).expect("failed to create app window");
     let handle = window.hwnd();
     crate::win32::style_frame(handle);
+    // Tao adds a caption and borders to the requested size even for this frameless window.
+    if let Some(monitor) = window.current_monitor() {
+        let scale = monitor.scale_factor();
+        let screen = monitor.size();
+        let size = initial_size(screen.to_logical(scale)).to_physical::<i32>(scale);
+        let origin = monitor.position();
+        let x = origin.x + (screen.width as i32 - size.width) / 2;
+        let y = origin.y + (screen.height as i32 - size.height) / 2;
+        // SAFETY: the live window owns the handle and SWP_NOZORDER ignores the second handle.
+        let result = unsafe {
+            SetWindowPos(HWND(handle as _), None, x, y, size.width, size.height, SWP_NOZORDER | SWP_NOACTIVATE)
+        };
+        if let Err(e) = result {
+            log::warn(format!("could not size the window: {e}"));
+        }
+    }
+    window.set_visible(true);
     session_end::watch(handle, app.clone());
 
     let proxy_ipc = proxy.clone();
