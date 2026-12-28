@@ -1265,7 +1265,7 @@ body:has(.overlay.open, #risk[open]) :is(header, .page) { filter: blur(12px) sat
 #moreCategories[hidden] { display: none; }
 /* The spare categories unfold where they belong, and the pill goes with what it is on. */
 #filterGroup { interpolate-size: allow-keywords; }
-#filterGroup .filter-btn { flex-shrink: 0; overflow: clip; transition: color .3s ease, height .5s cubic-bezier(.3, 0, .1, 1), min-height .5s cubic-bezier(.3, 0, .1, 1), margin .5s cubic-bezier(.3, 0, .1, 1), opacity .36s ease, display .5s allow-discrete; }
+#filterGroup .filter-btn { flex-shrink: 0; overflow: clip; overflow-clip-margin: 3px; line-height: 1.3; transition: color .3s ease, height .5s cubic-bezier(.3, 0, .1, 1), min-height .5s cubic-bezier(.3, 0, .1, 1), margin .5s cubic-bezier(.3, 0, .1, 1), opacity .36s ease, display .5s allow-discrete; }
 #filterGroup .filter-btn:first-child { overflow: visible; }
 #filterGroup .filter-btn[hidden] { display: none; height: 0; min-height: 0; margin-top: -3px; opacity: 0; }
 @starting-style { #filterGroup.unfolding .filter-btn { height: 0; min-height: 0; margin-top: -3px; opacity: 0; } }

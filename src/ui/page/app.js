@@ -98,7 +98,7 @@ const CHAMPION_NAMES = {
 const championName = (c) => (c ? CHAMPION_NAMES[c.toLowerCase()] || c[0].toUpperCase() + c.slice(1) : 'Outros');
 const categories = () => state?.categories || [];
 const TAGS = {
-  skin: 'Skin', chroma: 'Croma', map: 'Mapa', ui: 'UI', hud: 'HUD', vfx: 'VFX', loading_screen: 'Tela de carregamento', sfx: 'SFX',
+  skin: 'Skin', chroma: 'Croma', map: 'Mapa', ui: 'UI', hud: 'HUD', vfx: 'VFX', loading_screen: 'Carregamento', sfx: 'SFX',
   voiceover: 'Voz', announcer: 'Locutor', font: 'Fonte', misc: 'Miscelânea',
 };
 const catLabel = (cat) => TAGS[cat] || categories().find(c => c.key === cat)?.label || '';
