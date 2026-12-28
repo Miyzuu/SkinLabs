@@ -1045,6 +1045,40 @@ document.getElementById('content').onclick = (e) => {
   page.scrollTop = tile ? 0 : championsScroll;
 };
 
+// Plugins of the League client
+let pluginsOn = false;
+async function plugins(what, more) {
+  const error = document.getElementById('pluginsError');
+  const power = document.getElementById('pluginsPower');
+  error.textContent = '';
+  power.disabled = true;
+  try {
+    const p = await api('POST', '/api/plugins', { do: what, ...more });
+    pluginsOn = p.active;
+    power.textContent = p.active ? 'Desligar' : 'Ligar';
+    document.getElementById('pluginsStatus').textContent = p.active
+      ? 'Ligados. As mudanças valem na próxima vez que o cliente do LoL abrir.'
+      : p.other ? 'O Pengu Loader instalado está em uso. Ao ligar, o SkinLabs assume o lugar dele e copia os plugins. O Windows pede permissão de administrador.'
+        : 'Desligados. O Windows pede permissão de administrador para ligar.';
+    document.getElementById('pluginsList').innerHTML = p.plugins.map(x =>
+      `<label class="plugin"><input type="checkbox" data-plugin="${esc(x.name)}" ${x.enabled ? 'checked' : ''}/><span>${esc(x.name)}</span><small>${esc(x.author)}</small></label>`).join('');
+  } catch (e) {
+    error.textContent = e.message;
+  }
+  power.disabled = false;
+}
+document.getElementById('pluginsBtn').onclick = () => {
+  openDialog('pluginsOverlay');
+  plugins('list');
+};
+document.getElementById('pluginsPower').onclick = async () => {
+  await plugins('power', { on: !pluginsOn });
+  refresh();
+};
+document.getElementById('pluginsFolder').onclick = () => plugins('folder');
+document.getElementById('pluginsReload').onclick = () => plugins('list');
+document.getElementById('pluginsList').onchange = e => plugins('toggle', { name: e.target.dataset.plugin, on: e.target.checked });
+
 // Settings dialog
 function openSettings() {
   if (!state) return;

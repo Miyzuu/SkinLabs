@@ -1,7 +1,7 @@
 //! SkinLabs: what the champion select of the League client gets, and what goes with it.
 //!
-//! - the plugin (`plugin/index.js`) is put into the folder of Pengu Loader, with the address and the token of
-//!   this launch ([`install_plugin`]);
+//! - the plugin (`plugin/index.js`) is put among those of the client ([`super::pengu`]), with the address and
+//!   the token of this launch ([`install_plugin`]);
 //! - it asks for the custom skins of a champion and chooses one of them (`/client/…`, [`answer`]);
 //! - a newer version of a mod is looked for by the user in the browser, and found among the downloads
 //!   ([`Hunt`]);
@@ -13,6 +13,7 @@ use super::jobs::{spawn_apply_job, spawn_restore_job_saying, trigger_reconcile};
 use super::last_match::last_match_was_corrupt;
 use super::library::{import_mod, turn_on, Imported, LibraryMod};
 use super::messages::LEAGUE_RUNS;
+use super::pengu;
 use super::routes::{import, invalid, not_now, text, unless_league_runs, Refused};
 use super::state::SharedApp;
 use crate::apply::state::{is_league_running, read_mods_in_game};
@@ -320,7 +321,7 @@ pub(super) fn start(app: &Arc<SharedApp>, url: &str) {
 
 /// Put the plugin into Pengu Loader, or remember why that can't be done.
 fn try_plugin(app: &SharedApp, url: &str) {
-    let problem = install_plugin(url, &app.token).err().map_or_else(String::new, |e| format!("{e:#}"));
+    let problem = install_plugin(&app.state_dir, url, &app.token).err().map_or_else(String::new, |e| format!("{e:#}"));
     let mut known = app.client.plugin_problem.lock().unwrap();
     if !problem.is_empty() && *known != problem {
         log::warn(format!("the plugin of the champion select is not installed: {problem}"));
@@ -328,15 +329,27 @@ fn try_plugin(app: &SharedApp, url: &str) {
     *known = problem;
 }
 
-/// Put the plugin into Pengu Loader, with where to ask.
-fn install_plugin(url: &str, token: &str) -> Result<()> {
-    let core = pengu_core().context("O Pengu Loader não está ativo neste PC. Instale e ative o Pengu Loader.")?;
-    write_plugin(&plugins_folder(&core)?, url, token)
+/// Put the plugin among those of the client, with where to ask; also into another Pengu Loader in use.
+fn install_plugin(state_dir: &Path, url: &str, token: &str) -> Result<()> {
+    write_plugin(&pengu::prepare(state_dir)?, url, token)?;
+    if pengu::is_active(state_dir) {
+        return Ok(());
+    }
+    write_plugin(&plugins_folder(&pengu_core().context(pengu::OFF)?)?, url, token)
+}
+
+/// Turn the plugins of the client on or off.
+pub(super) fn set_plugins(app: &SharedApp, on: bool) -> Result<()> {
+    pengu::set_active(&app.state_dir, on)?;
+    *app.client.plugin_problem.lock().unwrap() = if on { String::new() } else { pengu::OFF.to_string() };
+    Ok(())
 }
 
 pub(super) fn write_plugin(plugins: &Path, url: &str, token: &str) -> Result<()> {
-    let folder = plugins.join("SkinLabs");
-    let js = folder.join("index.js");
+    let folder = plugins.join(pengu::OURS);
+    // Turned off by the user, it stays off.
+    let off = folder.join("index.js_");
+    let js = if off.is_file() { off } else { folder.join("index.js") };
     if fs::read_to_string(&js).ok().as_deref() != Some(PLUGIN_JS) {
         write_atomic(&js, PLUGIN_JS.as_bytes())?;
         log::info(format!("the plugin of the champion select is in {}", folder.display()));
@@ -361,7 +374,7 @@ pub(super) fn plugins_folder(core: &Path) -> Result<PathBuf> {
 }
 
 /// The `core.dll` Pengu Loader is activated with.
-fn pengu_core() -> Option<PathBuf> {
+pub(super) fn pengu_core() -> Option<PathBuf> {
     let command = debugger_of_the_client()?;
     let path = command.split('"').nth(1)?;
     Some(PathBuf::from(path)).filter(|p| p.is_file())
@@ -451,7 +464,7 @@ fn watch_matches(app: &Arc<SharedApp>, url: &str) {
     loop {
         thread::sleep(Duration::from_secs(2));
         // Pengu Loader may be activated while the app is open.
-        if !app.client.plugin_problem.lock().unwrap().is_empty() {
+        if pengu_core().is_some() && !app.client.plugin_problem.lock().unwrap().is_empty() {
             try_plugin(app, url);
         }
         let now = is_league_running();

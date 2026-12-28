@@ -23,6 +23,7 @@ mod last_match;
 mod library;
 mod messages;
 mod notes;
+mod pengu;
 mod preview;
 mod repair;
 mod routes;

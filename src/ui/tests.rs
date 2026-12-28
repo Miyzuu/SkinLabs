@@ -1310,6 +1310,53 @@ fn the_plugin_goes_into_pengu_loader() {
 }
 
 #[test]
+fn plugins_of_the_client() {
+    use super::pengu::*;
+    let (_, dir) = test_app("pengu");
+    let theirs = dir.join("Pengu Loader");
+    for (path, text) in [
+        ("core.dll", ""),
+        ("config", "OptimizeClient=true\nplugins_dir=D:\\x\n"),
+        ("datastore", "saved"),
+        ("plugins/a.js_", "/** @author Ana */"),
+        ("plugins/theme/index.js", ""),
+        ("plugins/theme/assets/x.css", "x"),
+        ("plugins/@bob/tool/index.js", ""),
+        ("plugins/_off/index.js", ""),
+        ("plugins/SkinLabs/index.js", "old"),
+    ] {
+        let path = theirs.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let plugins = prepare(&dir).unwrap();
+    assert!(home(&dir).join("core.dll").is_file() && home(&dir).join("LICENSE").is_file());
+    write_plugin(&plugins, "http://127.0.0.1:1", "tok").unwrap();
+    let adopt = || adopt(&theirs.join("core.dll"), &theirs.join("plugins"), &plugins).unwrap();
+    adopt();
+    let listed = || -> Vec<(String, bool)> {
+        let list = view(&dir)["plugins"].as_array().unwrap().clone();
+        list.iter().map(|p| (p["name"].as_str().unwrap().to_string(), p["enabled"].as_bool().unwrap())).collect()
+    };
+    let named = |want: [(&str, bool); 4]| want.map(|(n, on)| (n.to_string(), on)).to_vec();
+    assert_eq!(listed(), named([("SkinLabs", true), ("@bob/tool", true), ("a.js", false), ("theme", true)]));
+    assert_eq!(view(&dir)["plugins"][2]["author"], "Ana");
+    assert_ne!(fs::read_to_string(plugins.join("SkinLabs/index.js")).unwrap(), "old");
+    assert!(plugins.join("theme/assets/x.css").is_file());
+    assert_eq!(fs::read_to_string(home(&dir).join("config")).unwrap(), "OptimizeClient=true\n");
+    assert_eq!(fs::read_to_string(home(&dir).join("datastore")).unwrap(), "saved");
+    // What is turned off stays off: at the next start, and when the plugins are copied again.
+    toggle(&dir, "SkinLabs", false).unwrap();
+    toggle(&dir, "a.js", true).unwrap();
+    write_plugin(&plugins, "http://127.0.0.1:2", "tok").unwrap();
+    adopt();
+    assert_eq!(listed(), named([("SkinLabs", false), ("@bob/tool", true), ("a.js", true), ("theme", true)]));
+    assert!(toggle(&dir, "../config", true).is_err());
+    assert!(command(&dir).starts_with("rundll32 \"") && command(&dir).ends_with("core.dll\", #6000 "));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn downloaded_mods_are_found() {
     let (_, dir) = test_app("downloads");
     let since = std::time::SystemTime::now() - std::time::Duration::from_secs(5);

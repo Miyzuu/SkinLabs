@@ -9,6 +9,7 @@ use super::jobs::{spawn_apply_job, spawn_restore_job, trigger_reconcile};
 use super::last_match::note_last_match;
 use super::library::{delete_mod, earlier_version, edit_mod, import_mod, replace_mod, turn_on, Imported};
 use super::messages::{Problem, LEAGUE_RUNS};
+use super::pengu;
 use super::preview::{portrait, thumbnail};
 use super::settings::{change_look, change_settings};
 use super::state::SharedApp;
@@ -205,6 +206,7 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
         "/api/browse-game-dir" => pick_game_folder()
             .map(|dir| json!({ "dir": dir }))
             .map_err(|e| Refused("500 Internal Server Error", format!("{e:#}"))),
+        "/api/plugins" => with_body(plugins),
         "/api/open-folder" => {
             let dir = app.mods_dir();
             let _ = std::fs::create_dir_all(&dir);
@@ -251,6 +253,19 @@ pub(super) fn unless_league_runs(app: &SharedApp) -> Result<(), Refused> {
         return Err(not_now(LEAGUE_RUNS));
     }
     Ok(())
+}
+
+/// The plugins of the League client, after what was asked for.
+fn plugins(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
+    let on = body.get("on").and_then(Value::as_bool).unwrap_or(false);
+    match text(body, "do") {
+        "power" => client::set_plugins(app, on),
+        "toggle" => pengu::toggle(&app.state_dir, text(body, "name"), on),
+        "folder" => pengu::open_folder(&app.state_dir),
+        _ => Ok(()),
+    }
+    .map_err(not_now)?;
+    Ok(pengu::view(&app.state_dir))
 }
 
 fn disable_all(app: &Arc<SharedApp>) -> Result<Value, Refused> {
