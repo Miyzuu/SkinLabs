@@ -225,6 +225,23 @@
       </div>
     </section>
   </div>
+  <!-- A new version of SkinLabs -->
+  <div id="updateOverlay" class="overlay">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="updateTitle" aria-describedby="updateText" tabindex="-1">
+      <div class="modal-head">
+        <h2 id="updateTitle">SkinLabs <span id="updateVersion"></span> disponível</h2>
+      </div>
+      <p id="updateText" style="margin:0;font-size:0.84rem;color:var(--muted-foreground)">
+        Você usa a <span id="updateCurrent"></span>. O SkinLabs baixa a versão nova, fecha, instala e abre de novo. Sua biblioteca continua igual.
+      </p>
+      <p id="updateError" class="error" role="alert"></p>
+      <div class="modal-actions">
+        <button id="updateNews" class="btn btn-ghost">Novidades</button>
+        <button data-close class="btn btn-outline">Depois</button>
+        <button id="updateNow" class="btn btn-primary">Atualizar agora</button>
+      </div>
+    </div>
+  </div>
   <!-- Delete Confirmation Dialog -->
   <div id="deleteOverlay" class="overlay">
     <div class="modal" role="dialog" aria-modal="true" aria-label="Remover mod" tabindex="-1">

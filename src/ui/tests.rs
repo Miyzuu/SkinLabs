@@ -273,6 +273,15 @@ fn page_has_the_reduced_texture_toggle() {
     assert!(APP_JS.contains("stop_on_close: document.getElementById('stopOnClose').checked"));
 }
 
+/// The dialog of a new version has all the page fills in.
+#[test]
+fn page_offers_a_new_version() {
+    for id in ["updateOverlay", "updateVersion", "updateCurrent", "updateError", "updateNews", "updateNow"] {
+        assert_eq!(INDEX_HTML.matches(&format!(r#"id="{id}""#)).count(), 1, "{id}");
+        assert!(APP_JS.contains(id), "{id}");
+    }
+}
+
 /// A refusal in plain words: the setting that may lift it only for size and while it is off, the
 /// technical message apart.
 #[test]

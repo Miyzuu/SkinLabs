@@ -74,6 +74,12 @@ impl App {
         close::stop(&self.shared, wait)
     }
 
+    /// The version that is out and newer than this one. Not during a match: the user is not to be disturbed then.
+    pub fn new_version(&self) -> Option<String> {
+        let version = self.shared.update.lock().unwrap().as_ref()?.version.clone();
+        (!crate::apply::state::is_league_running()).then_some(version)
+    }
+
     /// The very last thing before the process ends: run the setup of a new version, if the user asked for it.
     pub fn run_setup(&self) {
         update::run_setup(&self.shared);

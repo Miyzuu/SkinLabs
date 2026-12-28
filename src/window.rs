@@ -3,7 +3,7 @@
 //! `window.ipc` messages ([`Control`]).
 
 use crate::session_end;
-use crate::win32::{is_shown, show, SW_HIDE, SW_SHOW};
+use crate::win32::{is_shown, show, SW_HIDE, SW_SHOW, SW_SHOWNA, SW_SHOWNOACTIVATE};
 use magnolia::log;
 use magnolia::ui::{App, Stopped};
 use tao::dpi::LogicalSize;
@@ -66,6 +66,8 @@ enum UserEvent {
     DragState(bool),
     DropPaths(Vec<String>),
     Control(Control),
+    /// A new version is out: the page tells of it, once it can be seen.
+    NewVersion,
     /// The patcher was to stop before the app closes.
     Stopped(Stopped),
 }
@@ -143,6 +145,19 @@ pub fn run(app: App) -> ! {
         .build(&window)
         .expect("failed to initialize Windows WebView2");
 
+    let (told, news) = (app.clone(), proxy_close.clone());
+    std::thread::spawn(move || {
+        let mut last = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            let version = told.new_version();
+            if version.is_some() && version != last {
+                last = version;
+                let _ = news.send_event(UserEvent::NewVersion);
+            }
+        }
+    });
+
     // The window was closed and the patcher is being stopped.
     let mut closing = false;
     // It could not be: the next time, the app closes all the same.
@@ -211,6 +226,10 @@ pub fn run(app: App) -> ! {
                     let _ = window.drag_resize_window(direction);
                 }
             },
+            // Without taking the keyboard from what the user is doing.
+            Event::UserEvent(UserEvent::NewVersion) if !closing => {
+                show(handle, if window.is_minimized() { SW_SHOWNOACTIVATE } else { SW_SHOWNA });
+            }
             Event::UserEvent(UserEvent::DragState(active)) => {
                 let js = format!("window.magnolia?.dragging({active});");
                 let _ = webview.evaluate_script(&js);

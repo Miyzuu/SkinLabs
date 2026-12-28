@@ -8,8 +8,10 @@ extern "system" {
 }
 
 pub const SW_HIDE: i32 = 0;
+pub const SW_SHOWNOACTIVATE: i32 = 4;
 pub const SW_SHOW: i32 = 5;
 pub const SW_SHOWMINNOACTIVE: i32 = 7;
+pub const SW_SHOWNA: i32 = 8;
 pub const SW_RESTORE: i32 = 9;
 
 /// `text` as Windows takes it.

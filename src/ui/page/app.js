@@ -21,7 +21,7 @@ let renderedGridKey = '';
 const rendered = {}; // what `banners`, `messages` and `championGroup` show
 const dismissed = new Set(); // texts the user dismissed
 let updating = false; // the new version is being downloaded
-let updateLater = ''; // the version the user does not want now
+let updateShown = ''; // the version the user was told of
 const pendingToggles = new Map(); // modId -> { enabled, seq }
 let toggleSeq = 0;
 
@@ -261,7 +261,7 @@ function openDialog(id, focus) {
   (focus || dialog.querySelector('.modal')).focus();
 }
 function closeDialog() {
-  if (!dialog) return;
+  if (!dialog || updating) return;
   dialog.classList.remove('open');
   dialog = null;
   blockBehind();
@@ -290,6 +290,7 @@ function render() {
   // Only an import covers the page: the mods in the game are changed in the background.
   document.getElementById('busyOverlay').classList.toggle('open', localImporting);
   blockBehind();
+  offerUpdate();
 
   const filterGroup = document.getElementById('filterGroup');
   if (!filterGroup.children.length) {
@@ -402,13 +403,6 @@ function renderBanners() {
     const other = old && found && old.champion !== found.champion ? ` Atenção: é de ${esc(championName(found.champion))}, não de ${esc(championName(old.champion))}.` : '';
     if (old && found) banners.push(`<div class="banner banner-update"><span>Chegou ${named(found)}. Trocar pela que você tem, ${named(old)}?${other}</span><div><button class="btn btn-primary btn-xs" data-swap>Trocar</button><button class="btn btn-ghost btn-xs" data-end-search>Manter as duas</button></div></div>`);
     else if (old) banners.push(`<div class="banner banner-update"><span>${hunt.said ? esc(hunt.said) : `Buscando versão nova de ${named(old)}: baixe o arquivo na página que abriu no navegador. Ele entra aqui sozinho.`}</span><div><button class="btn btn-ghost btn-xs" data-end-search>Parar</button></div></div>`);
-  }
-  const update = state.update;
-  if (update && update.version !== updateLater) {
-    const buttons = update.can_install
-      ? `<button class="btn btn-ghost btn-xs" data-release>Novidades</button><button class="btn btn-primary btn-xs" data-update ${updating || state.league_running ? 'disabled' : ''} title="${state.league_running ? 'Feche a partida primeiro' : 'O SkinLabs fecha, troca de versão e abre de novo'}">${updating ? `${SPIN_SVG}Baixando…` : 'Atualizar'}</button>`
-      : '<button class="btn btn-primary btn-xs" data-release>Página da versão</button>';
-    banners.push(`<div class="banner banner-update"><span><strong>SkinLabs ${esc(update.version)}</strong> saiu.</span><div>${buttons}<button class="btn btn-ghost btn-xs" data-later ${updating ? 'disabled' : ''}>Depois</button></div></div>`);
   }
   put('banners', banners);
 }
@@ -641,28 +635,42 @@ function renderCard(m) {
     </div>`;
 }
 
-// A new version of Magnolia: its setup runs once the window is closed.
 document.getElementById('banners').addEventListener('click', async (e) => {
-  if (e.target.closest('[data-release]')) api('POST', '/api/open-release').catch(e => fail(e.message));
   if (e.target.closest('[data-resume]')) act('/api/resume');
   if (e.target.closest('[data-end-search]')) act('/api/end-search');
   if (e.target.closest('[data-swap]')) {
     const { id, found } = state.client.hunt;
     if (await act('/api/replace', { old: id, new: found })) act('/api/end-search');
   }
-  if (e.target.closest('[data-later]')) {
-    updateLater = state.update.version;
-    render();
-  }
-  if (e.target.closest('[data-update]') && !updating) {
-    updating = true;
-    render();
-    const done = await act('/api/update');
-    updating = false;
-    render();
-    if (done) window.ipc?.postMessage('quit');
-  }
 });
+
+// A new version of SkinLabs: told once, when nothing else is open. It is put in place once the window is closed,
+// and opens again by itself.
+function offerUpdate() {
+  const update = state.update;
+  if (!update || update.version === updateShown || dialog || localImporting || state.league_running || document.getElementById('risk').open) return;
+  updateShown = update.version;
+  document.getElementById('updateVersion').textContent = update.version;
+  document.getElementById('updateCurrent').textContent = state.client.version;
+  document.getElementById('updateNow').textContent = update.can_install ? 'Atualizar agora' : 'Abrir página da versão';
+  document.getElementById('updateNews').hidden = !update.can_install;
+  openDialog('updateOverlay', document.getElementById('updateNow'));
+}
+const openRelease = () => api('POST', '/api/open-release').catch(e => fail(e.message));
+document.getElementById('updateNews').onclick = openRelease;
+document.getElementById('updateNow').onclick = async (e) => {
+  if (!state.update.can_install) { openRelease(); closeDialog(); return; }
+  const button = e.currentTarget;
+  const buttons = document.querySelectorAll('#updateOverlay button');
+  updating = true;
+  buttons.forEach(b => { b.disabled = true; });
+  button.innerHTML = `${SPIN_SVG}Baixando…`;
+  const done = await act('/api/update', undefined, 'updateError');
+  updating = false;
+  buttons.forEach(b => { b.disabled = false; });
+  button.textContent = done ? 'Reiniciando…' : 'Tentar de novo';
+  if (done) window.ipc?.postMessage('quit');
+};
 window.dismiss = (which) => {
   const job = state?.job || {};
   const texts = which === 'problems'
@@ -1180,7 +1188,9 @@ document.getElementById('checkUpdate').onclick = async (e) => {
   button.disabled = true;
   if (await act('/api/check-update', undefined, 'settingsError')) {
     closeDialog();
-    if (!state.update) toast(`Você já tem a versão mais nova (${state.client.version}).`);
+    updateShown = '';
+    if (state.update) offerUpdate();
+    else toast(`Você já tem a versão mais nova (${state.client.version}).`);
   }
   button.disabled = false;
 };

@@ -18,7 +18,7 @@ use std::time::Duration;
 const REPO: &str = "Miyzuu/SkinLabs";
 /// The file of a release that is the app.
 const ASSET: &str = "SkinLabs.exe";
-const LOOK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const LOOK_EVERY: Duration = Duration::from_secs(30 * 60);
 /// Without the network.
 const TRY_AGAIN_AFTER: Duration = Duration::from_secs(15 * 60);
 const MAX_BYTES: u64 = 200 << 20;

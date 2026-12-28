@@ -1214,3 +1214,4 @@ header, .page { transition: filter .24s ease; }
 body:has(.overlay.open, #risk[open]) :is(header, .page) { filter: blur(12px) saturate(1.2); }
 .modal, .busy-box, #profileMenu { background: linear-gradient(140deg, #f2559c13, transparent 42%), color-mix(in srgb, var(--card) 97%, transparent); }
 #risk { border-radius: 16px; background: radial-gradient(ellipse at 0 0, #ff86bf38, transparent 52%), linear-gradient(145deg, #ffffff12, transparent 40%, #ffffff08), #131217f5; }
+#updateTitle { font-variant-numeric: lining-nums; }
