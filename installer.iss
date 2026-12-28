@@ -1,61 +1,66 @@
-; The installer of Magnolia, for Inno Setup 6. CONTRIBUTING.md says how to build it.
+; The installer of SkinLabs, for Inno Setup 6. CONTRIBUTING.md says how to build it.
 
 #ifndef Exe
   #define Exe "target\release\magnolia.exe"
 #endif
-#define Version GetStringFileInfo(Exe, "ProductVersion")
-#define Url "https://github.com/Alban1911/Magnolia"
+; The version of SkinLabs (src/ui/client.rs); the one in the exe is that of its engine.
+#define Version "0.1.0"
+#define Url "https://github.com/Miyzuu/SkinLabs"
 
 [Setup]
-AppId={{FB46FD51-A9EA-4FD2-95FA-70ABF5FC3476}
-AppName=Magnolia
+AppId={{7C2B6E0A-5D1F-4C0E-9B57-3E6A2F8D41C9}
+AppName=SkinLabs
 AppVersion={#Version}
-AppPublisher=Magnolia contributors
+AppPublisher=Miyzuu
 AppPublisherURL={#Url}
 AppSupportURL={#Url}/issues
 AppUpdatesURL={#Url}/releases
 VersionInfoVersion={#Version}
 ; For the current user only: the window keeps its browser data beside the exe, which Program Files forbids.
 PrivilegesRequired=lowest
-DefaultDirName={autopf}\Magnolia
+DefaultDirName={autopf}\SkinLabs
 DisableProgramGroupPage=yes
 MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Held by a running Magnolia (src/single_instance.rs): it must be closed first.
+; Held by a running SkinLabs (src/single_instance.rs): it must be closed first.
 AppMutex=Global\MagnoliaModManager
 SetupIconFile=assets\mylabs.ico
-UninstallDisplayName=Magnolia
-UninstallDisplayIcon={app}\magnolia.exe
+UninstallDisplayName=SkinLabs
+UninstallDisplayIcon={app}\SkinLabs.exe
 WizardStyle=modern
+ShowLanguageDialog=no
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir=target\installer
-OutputBaseFilename=Magnolia_Setup_{#Version}
+OutputBaseFilename=SkinLabs_Setup_{#Version}
 ; Signs the setup and the uninstaller: ISCC /DSign "/Ssign=<signing command> $f" installer.iss
 #ifdef Sign
 SignTool=sign
 #endif
 
+[Languages]
+Name: "br"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
-Source: "{#Exe}"; DestDir: "{app}"; DestName: "magnolia.exe"; Flags: ignoreversion
+Source: "{#Exe}"; DestDir: "{app}"; DestName: "SkinLabs.exe"; Flags: ignoreversion
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Magnolia"; Filename: "{app}\magnolia.exe"
-Name: "{autodesktop}\Magnolia"; Filename: "{app}\magnolia.exe"; Tasks: desktopicon
+Name: "{autoprograms}\SkinLabs"; Filename: "{app}\SkinLabs.exe"
+Name: "{autodesktop}\SkinLabs"; Filename: "{app}\SkinLabs.exe"; Tasks: desktopicon
 
 [Run]
-; Magnolia updates itself (src/ui/update.rs): it starts again without a question.
-Filename: "{app}\magnolia.exe"; Flags: nowait; Check: IsUpdate
-Filename: "{app}\magnolia.exe"; Description: "{cm:LaunchProgram,Magnolia}"; Flags: nowait postinstall skipifsilent
+; SkinLabs updates itself (src/ui/update.rs): it starts again without a question.
+Filename: "{app}\SkinLabs.exe"; Flags: nowait; Check: IsUpdate
+Filename: "{app}\SkinLabs.exe"; Description: "{cm:LaunchProgram,SkinLabs}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; The browser data of the window. The library and the settings in %LOCALAPPDATA%\Magnolia are kept.
-Type: filesandordirs; Name: "{app}\magnolia.exe.WebView2"
+; The browser data of the window. The library and the settings in %LOCALAPPDATA%\SkinLabs are kept.
+Type: filesandordirs; Name: "{app}\SkinLabs.exe.WebView2"
 
 [Code]
 const
@@ -80,7 +85,7 @@ var
   Code, Waited: Integer;
 begin
   Result := True;
-  { The Magnolia that started this setup is just closing. }
+  { The SkinLabs that started this setup is just closing. }
   Waited := 0;
   while IsUpdate and (Waited < 30000) and CheckForMutexes('Global\MagnoliaModManager') do
   begin
@@ -88,17 +93,17 @@ begin
     Waited := Waited + 100;
   end;
   if not HasWebView2 then
-    if SuppressibleMsgBox('Magnolia needs the Microsoft Edge WebView2 Runtime, which is missing on this PC.'
-      + #13#10#13#10 + 'Open its download page?', mbConfirmation, MB_YESNO, IDNO) = IDYES then
+    if SuppressibleMsgBox('O SkinLabs precisa do Microsoft Edge WebView2 Runtime, que falta neste PC.'
+      + #13#10#13#10 + 'Abrir a página de download?', mbConfirmation, MB_YESNO, IDNO) = IDYES then
       ShellExec('open', 'https://go.microsoft.com/fwlink/p/?LinkId=2124703', '', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
-{ While mods are in the game, only Magnolia can put the stock files back. }
+{ While mods are in the game, only SkinLabs can put the stock files back. }
 function InitializeUninstall: Boolean;
 begin
-  Result := not FileExists(ExpandConstant('{%LOCALAPPDATA|{localappdata}}\Magnolia\active_state.json'))
+  Result := not FileExists(ExpandConstant('{%LOCALAPPDATA|{localappdata}}\SkinLabs\active_state.json'))
     and not FileExists(ExpandConstant('{app}\.state\active_state.json'));
   if not Result then
-    SuppressibleMsgBox('Your mods are still in the game. Open Magnolia, click "Patcher ON" if it says so, close it, '
-      + 'then uninstall.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox('Os mods ainda estão no jogo. Abra o SkinLabs, escolha Sair no ícone da bandeja '
+      + 'e desinstale depois.', mbError, MB_OK, IDOK);
 end;

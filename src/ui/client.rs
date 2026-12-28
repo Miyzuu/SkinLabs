@@ -306,18 +306,22 @@ fn add(app: &Arc<SharedApp>, champion: &str) -> Result<Value, Refused> {
 
 /// Start what belongs to the client. `url`: where this app answers.
 pub(super) fn start(app: &Arc<SharedApp>, url: &str) {
-    let problem = match install_plugin(url, &app.token) {
-        Ok(()) => String::new(),
-        Err(e) => {
-            log::warn(format!("the plugin of the champion select is not installed: {e:#}"));
-            format!("{e:#}")
-        }
-    };
-    *app.client.plugin_problem.lock().unwrap() = problem;
+    try_plugin(app, url);
     let filled = app.clone();
     thread::spawn(move || fill_skins(&filled));
     let watched = app.clone();
-    thread::spawn(move || watch_matches(&watched));
+    let url = url.to_string();
+    thread::spawn(move || watch_matches(&watched, &url));
+}
+
+/// Put the plugin into Pengu Loader, or remember why that can't be done.
+fn try_plugin(app: &SharedApp, url: &str) {
+    let problem = install_plugin(url, &app.token).err().map_or_else(String::new, |e| format!("{e:#}"));
+    let mut known = app.client.plugin_problem.lock().unwrap();
+    if !problem.is_empty() && *known != problem {
+        log::warn(format!("the plugin of the champion select is not installed: {problem}"));
+    }
+    *known = problem;
 }
 
 /// Put the plugin into Pengu Loader, with where to ask.
@@ -438,10 +442,14 @@ fn stop_for_good(app: &Arc<SharedApp>) {
 }
 
 /// Look at how each match with mods ended, for as long as the app runs.
-fn watch_matches(app: &Arc<SharedApp>) {
+fn watch_matches(app: &Arc<SharedApp>, url: &str) {
     let mut playing = false;
     loop {
         thread::sleep(Duration::from_secs(2));
+        // Pengu Loader may be activated while the app is open.
+        if !app.client.plugin_problem.lock().unwrap().is_empty() {
+            try_plugin(app, url);
+        }
         let now = is_league_running();
         if playing && !now && !read_mods_in_game(&app.state_dir).is_empty() {
             // The log is complete a moment after the game is gone.

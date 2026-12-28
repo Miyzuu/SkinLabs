@@ -370,7 +370,8 @@ export function filterCarousel(libs) {
 // --- What the player sees -----------------------------------------------------------------------------------
 
 const CSS = `
-.skinlabs-open { position: absolute; left: 50%; bottom: -34px; transform: translateX(-50%); z-index: 5; }
+/* Beside the middle, where the chroma wheel of the skin in the centre is. */
+.skinlabs-open { position: absolute; left: 0; bottom: -34px; z-index: 5; }
 .skinlabs-btn { font-family: var(--font-body, 'Spiegel', sans-serif); font-size: 12px; font-weight: 700; line-height: 1;
   padding: 7px 14px; color: #cdbe91; background: #1e2328; border: 1px solid #785a28; border-radius: 2px;
   cursor: pointer; white-space: nowrap; pointer-events: auto; }
