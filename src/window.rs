@@ -95,6 +95,7 @@ pub fn run(app: App) -> ! {
         .with_min_inner_size(LogicalSize::new(720.0, 520.0))
         .with_theme(Some(Theme::Dark))
         .with_decorations(false)
+        .with_transparent(true)
         .with_undecorated_shadow(true)
         .with_window_classname(WINDOW_CLASS);
     if let Some(icon) = build_app_icon() {
@@ -113,6 +114,7 @@ pub fn run(app: App) -> ! {
     });
     let webview = WebViewBuilder::new()
         .with_url(&app.url)
+        .with_transparent(true)
         .with_ipc_handler(move |message| {
             if let Some(control) = Control::parse(message.body()) {
                 let _ = proxy_ipc.send_event(UserEvent::Control(control));
