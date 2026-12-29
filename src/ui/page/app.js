@@ -343,6 +343,11 @@ function render() {
   count.textContent = `${state.active_count || 0} no jogo · ${available} na seleção · ${shown.length} de ${mods.length} visíveis`;
   count.title = state.patcher_active && state.settings.stop_on_close ? 'Deixe o SkinLabs aberto enquanto joga' : '';
   renderContent(shown, champions);
+  if (tutorial.open) positionTutorial();
+  else if (!tutorialStarted && state.settings.tutorial_seen === false && !dialog && !localImporting &&
+    !state.league_running && !document.getElementById('risk').open && !profileMenu.matches(':popover-open')) {
+    startTutorial();
+  }
 }
 
 // The button that starts and stops the patcher and tells what it does, and the one that disables all mods.
@@ -658,6 +663,7 @@ document.getElementById('banners').addEventListener('click', async (e) => {
 // A new version of SkinLabs: told once, when nothing else is open. It is put in place once the window is closed,
 // and opens again by itself.
 function offerUpdate() {
+  if (tutorial.open) return;
   const update = state.update;
   if (!update || update.version === updateShown || dialog || localImporting || state.league_running || document.getElementById('risk').open) return;
   updateShown = update.version;
@@ -1119,6 +1125,9 @@ const pluginPart = id => document.getElementById('plugins' + id);
 document.getElementById('tabs').onclick = e => {
   const tab = e.target.closest('button')?.dataset.tab;
   if (!tab) return;
+  showArea(tab);
+};
+function showArea(tab) {
   for (const b of document.querySelectorAll('[data-tab]')) {
     b.classList.toggle('active', b.dataset.tab === tab);
     b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
@@ -1129,7 +1138,7 @@ document.getElementById('tabs').onclick = e => {
   for (const id of ['folderBtn', 'importBtn']) document.getElementById(id).hidden = inPlugins;
   document.querySelector('.page').scrollTop = 0;
   if (inPlugins) plugins('list');
-};
+}
 let pluginState = null;
 let pluginsBusy = false;
 let railAsked = false; // the plugins, for the list beside the library
@@ -1208,7 +1217,7 @@ document.getElementById('railList').onclick = pluginPart('List').onclick = e => 
 };
 
 // Settings dialog
-function openSettings() {
+function fillSettings() {
   if (!state) return;
   document.getElementById('gameDirInput').value = state.settings.game_dir || '';
   document.getElementById('localeInput').value = state.settings.locale || '';
@@ -1223,6 +1232,9 @@ function openSettings() {
   document.getElementById('appVersion').textContent = state.client.version;
   document.getElementById('catalogRefresh').disabled = !!state.job?.running;
   showSettingsTab(settingsTabs[0]);
+}
+function openSettings() {
+  fillSettings();
   openDialog('settingsOverlay');
 }
 // The tabs of the settings: with the mouse, or the arrows once one has the focus.
@@ -1293,12 +1305,206 @@ document.getElementById('settingsSave').onclick = async (e) => {
 
 // Files dragged over the window and dropped on it: the window says so, with their paths.
 window.magnolia.dragging = (active) => {
+  if (tutorial.open) return;
   document.getElementById('dragOverlay').classList.toggle('open', active && !localImporting);
 };
 window.magnolia.dropped = (paths) => {
   document.getElementById('dragOverlay').classList.remove('open');
+  if (tutorial.open) return;
   importPaths(paths);
 };
+
+// A read-only tour. The native dialog keeps the highlighted controls inert.
+const tutorial = document.getElementById('tutorial');
+const tutorialCard = document.getElementById('tutorialCard');
+const tutorialNext = document.getElementById('tutorialNext');
+const tutorialBack = document.getElementById('tutorialBack');
+const tutorialSteps = [
+  ['Primeiros passos', '', 'Sua primeira skin no LoL',
+    'Vamos conferir o jogo, importar uma skin da comunidade e encontrá-la na seleção de campeões. O destaque rosa mostra onde agir depois do tutorial.',
+    'O guia não instala nada. Use as setas para navegar ou Esc para pular. Mods não autorizados podem resultar em banimento.'],
+  ['Preparação', '#profileBtn', 'Abra as configurações',
+    'Clique no ícone de perfil, no alto à direita, e escolha Configurações. A aba Jogo reúne a pasta do LoL e os modos que você joga.',
+    'Faça a configuração fora de uma partida. Se o LoL estiver aberto, deixe apenas o cliente no saguão.'],
+  ['Preparação', '#paneGame .input-row', 'Confira a pasta do jogo',
+    'Em Jogo, use Procurar para apontar para a pasta Game da instalação do League of Legends. Ela deve conter a pasta DATA com a subpasta FINAL.',
+    'Marque os modos que você joga e clique em Salvar. O SkinLabs só confere os mods para os modos marcados.'],
+  ['Biblioteca', '#importBtn', 'Adicione uma skin',
+    'Na aba Skins, clique em Adicionar skin. Escolha uma criação da comunidade de uma fonte em que confia.',
+    'Você também pode arrastar arquivos .fantome ou .modpkg para a janela.'],
+  ['Biblioteca', '#fromFiles', 'Importe arquivos ou uma pasta',
+    'Use Escolher arquivos do computador para selecionar um ou mais mods. Para trazer uma coleção, use Importar pasta de outro app.',
+    'Os originais ficam na pasta de origem. Se o app pedir o tipo do mod, escolha a categoria que corresponde ao conteúdo.'],
+  ['Biblioteca', '#sourceUrl', 'Importe usando um link',
+    'Cole a página do mod no RuneForge ou Divine Skins e clique em Baixar e verificar. Na página que abrir, clique em Download.',
+    'Links diretos compatíveis do GitHub e Discord também funcionam. O limite é 256 MB. A verificação do Defender não elimina todos os riscos.'],
+  ['Biblioteca', '#librarySearch', 'Encontre seus mods',
+    'Digite o nome do campeão, do mod ou do autor. Use as categorias para separar skins, cromas, efeitos e outros tipos.',
+    'Não encontrou? Limpe a busca, escolha Todos os mods e volte ao filtro Todos.'],
+  ['Biblioteca', '#statusFilters', 'Confira o estado de cada mod',
+    'Habilitados e Desabilitados filtram os cartões pela chave de cada mod. Com problemas reúne avisos, incompatibilidades e versões antigas.',
+    'O contador “no jogo” indica quantos mods estão aplicados nos arquivos agora. Uma skin disponível no carrossel ainda pode estar fora do jogo.'],
+  ['Biblioteca', '.card .switch', 'Escolha o que fica ativo',
+    'Na skin ou no croma, ligue a chave do cartão para mostrar a opção no carrossel. Em mods de som, fonte ou interface, a chave escolhe o que entra no jogo.',
+    'Sem cartões? Importe um mod ao terminar o guia. A chave fica no rodapé de cada cartão.'],
+  ['Biblioteca', '.card-use', 'Selecione uma skin antes da fila',
+    'Clique em Aplicar agora para usar a skin sem esperar pelo carrossel. Selecionada indica a escolha salva. Em uso indica que ela já foi aplicada.',
+    'Clique na opção selecionada para voltar à skin oficial. A escolha de outra custom substitui a anterior para aquele campeão.'],
+  ['Cliente do LoL', '[data-tab="plugins"]', 'Abra a aba Plugins',
+    'O plugin SkinLabs coloca suas skins na seleção de campeões do LoL. Abra Plugins para verificar o carregador e a lista de plugins.',
+    'Plugins têm acesso à sua conta no cliente. Instale somente os de fontes confiáveis.'],
+  ['Cliente do LoL', '#pluginsPower', 'Ative o carregador',
+    'Confira se Carregar plugins no LoL está ligado. Se estiver desligado, leia o aviso antes de ativar. Confira também a chave do SkinLabs na lista.',
+    'Se você já usa outro carregador, ativar o do SkinLabs pode substituí-lo. Só um carregador pode ficar ativo.'],
+  ['Cliente do LoL', '#pluginsRestart', 'Reinicie o cliente',
+    'Depois de mudar os plugins ou atualizar o SkinLabs, use Reiniciar cliente no saguão, antes de entrar na fila. Se o cliente estiver fechado, basta abri-lo.',
+    'Atualizar apenas relê a lista de plugins. Para carregar as mudanças, o cliente precisa abrir de novo.'],
+  ['Na seleção', '', 'Teste com seu campeão',
+    'Deixe o SkinLabs aberto e entre na ferramenta de treino. Escolha o campeão da skin importada. Procure a capa da custom no carrossel do LoL.',
+    'A cada nova seleção, o SkinLabs tenta reaplicar os mods habilitados. Se a escolha já estiver salva, você não precisa trocar de skin.'],
+  ['Na seleção', '', 'Escolha a skin e o croma',
+    'Selecione a capa da skin. Se houver um croma compatível, abra a roleta de cores abaixo da capa e clique na cor desejada. Aguarde a indicação de que a skin está pronta.',
+    'Escolha com antecedência. As trocas param nos últimos segundos. Algumas customs exigem uma skin oficial que você já possui.'],
+  ['Na partida', '#patcherBtn', 'Acompanhe a aplicação',
+    'Ligar mods aplica as escolhas habilitadas. Aplicados ao jogo mostra quantos mods estão ativos. Fora da partida, clique nesse botão para devolver os arquivos originais.',
+    'Deixe o SkinLabs aberto ou minimizado. Ao terminar a partida, ele restaura os arquivos automaticamente e mantém suas escolhas na biblioteca.'],
+  ['Manutenção', '.card-gear', 'Ajuste um mod',
+    'Na engrenagem do cartão, edite o nome, o tipo e a capa. Leia os avisos e use Consertar se houver incompatibilidade.',
+    'Buscar versão nova abre a busca pelo mod. Confira o autor e a versão antes de baixar a substituição.'],
+  ['Manutenção', '#mendAllBtn', 'Repare a biblioteca',
+    'Após uma atualização do LoL, use Perfil → Reparar mods. Aguarde a verificação e revise o filtro Com problemas.',
+    'Se o erro persistir, desabilite o mod afetado. Se o LoL indicar corrupção, interrompa o uso dos mods e repare o jogo.'],
+  ['Conta e atualizações', '#accountBtn', 'Guarde uma cópia',
+    'Abra o menu do perfil e escolha Perfil. A biblioteca fica no computador. Para o backup opcional, entre com Google e use Criar backup. Cada envio cria uma nova cópia no seu Drive.',
+    'Em Cópias recentes, selecione a cópia desejada antes de usar Restaurar. Confira a data e guarde uma cópia atual antes de prosseguir.'],
+  ['Conta e atualizações', '#checkUpdate', 'Mantenha o app atualizado',
+    'Abra Perfil → Configurações → Aplicativo e clique em Procurar atualização. Se houver uma nova versão, use Atualizar agora fora da partida.',
+    'O X minimiza o app para a bandeja. Para encerrar de vez, escolha Sair do SkinLabs no menu do perfil.'],
+  ['Conclusão', '#tutorialBtn', 'Tudo pronto para o treino',
+    'Confira a pasta do jogo, importe uma skin e ative o plugin. No treino, verifique o carrossel e aguarde a aplicação antes de jogar.',
+    'Para rever qualquer etapa, abra o menu do perfil e clique em Refazer tutorial, logo abaixo de Reparar mods.'],
+];
+let tutorialStarted = false;
+let tutorialIndex = 0;
+let previousArea, previousScroll;
+
+function startTutorial() {
+  if (!state || dialog || localImporting || tutorial.open || document.getElementById('risk').open) return;
+  tutorialStarted = true;
+  previousArea = document.querySelector('#tabs .active').dataset.tab;
+  previousScroll = document.querySelector('.page').scrollTop;
+  tutorial.showModal();
+  showStep(0);
+}
+
+function clearPreview() {
+  const preview = document.querySelector('.tutorial-preview');
+  if (!preview) return;
+  preview.classList.remove('tutorial-preview');
+  preview.style.removeProperty('--guide-shift');
+}
+
+function showStep(index) {
+  if (!tutorialSteps[index]) return;
+  tutorialIndex = index;
+  const [chapter, selector, title, text, tip] = tutorialSteps[index];
+  const total = tutorialSteps.length;
+  const area = selector.startsWith('#plugins') ? 'plugins' : 'library';
+  if (document.querySelector('#tabs .active').dataset.tab !== area) showArea(area);
+  clearPreview();
+  const target = selector && document.querySelector(selector);
+  const preview = target && target.closest('#importOverlay, #settingsOverlay, #profileMenu');
+  if (preview) {
+    if (preview.id === 'settingsOverlay') {
+      fillSettings();
+      if (selector === '#checkUpdate') showSettingsTab(document.getElementById('tabApp'));
+    }
+    preview.classList.add('tutorial-preview');
+  }
+  document.getElementById('tutorialChapter').textContent = chapter;
+  document.getElementById('tutorialCount').textContent = `Etapa ${index + 1} de ${total}`;
+  const progress = document.getElementById('tutorialProgress');
+  progress.max = total;
+  progress.value = index + 1;
+  document.getElementById('tutorialTitle').textContent = title;
+  document.getElementById('tutorialText').textContent = text;
+  document.getElementById('tutorialTip').textContent = tip;
+  tutorialBack.disabled = !index;
+  tutorialNext.textContent = index === total - 1 ? 'Concluir tutorial' : 'Próxima etapa';
+  document.getElementById('tutorialBody').scrollTop = 0;
+  const demo = document.getElementById('tutorialDemo');
+  demo.hidden = !!target || !selector.startsWith('.card');
+  if (!demo.hidden) {
+    demo.firstElementChild.innerHTML = GEAR_SVG;
+    demo.dataset.focus = selector.split('.').pop();
+  }
+  if (target) target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  positionTutorial();
+  if (document.activeElement === document.body || !tutorial.contains(document.activeElement)) tutorialNext.focus();
+}
+
+function positionTutorial() {
+  if (!tutorial.open) return;
+  const selector = tutorialSteps[tutorialIndex][1];
+  const target = selector && document.querySelector(selector);
+  const preview = target && target.closest('.tutorial-preview');
+  if (preview) preview.style.removeProperty('--guide-shift');
+  const r = target && target.getBoundingClientRect();
+  const spot = document.getElementById('tutorialSpot');
+  const body = document.getElementById('tutorialBody');
+  const w = tutorialCard.offsetWidth, h = tutorialCard.offsetHeight + body.scrollHeight - body.clientHeight;
+  let limit = innerHeight - 24;
+  let x = (innerWidth - w) / 2, y = (innerHeight - h) / 2;
+  const gap = 22;
+  spot.hidden = true;
+  if (r?.width && r.height && r.top >= 0 && r.bottom <= innerHeight) {
+    const clamp = (value, max) => Math.max(12, Math.min(value, max - 12));
+    const below = innerHeight - r.bottom;
+    let top = r.top;
+    const fitsBeside = Math.max(innerWidth - r.right, r.left) >= w + gap + 12;
+    if (fitsBeside && (preview || Math.max(below, r.top) < h + gap + 12)) {
+      x = r.left >= w + gap + 12 ? r.left - w - gap : r.right + gap;
+      y = clamp(r.top + (r.height - h) / 2, innerHeight - h);
+    } else {
+      x = clamp(r.left + (r.width - w) / 2, innerWidth - w);
+      if (preview && Math.max(below, r.top) < h + gap + 12) {
+        top = Math.max(12, (innerHeight - h - gap - r.height) / 2);
+        preview.style.setProperty('--guide-shift', (top - r.top) + 'px');
+        y = top + r.height + gap;
+        limit = innerHeight - y - 12;
+      } else {
+        limit = Math.max(below, r.top) - gap - 12;
+        y = below >= r.top ? r.bottom + gap : Math.max(12, r.top - h - gap);
+      }
+    }
+    spot.hidden = false;
+    Object.assign(spot.style, { left: r.left - 5 + 'px', top: top - 5 + 'px',
+      width: r.width + 10 + 'px', height: r.height + 10 + 'px' });
+  }
+  tutorialCard.style.maxHeight = limit + 'px';
+  tutorialCard.style.left = Math.round(x) + 'px';
+  tutorialCard.style.top = Math.round(y) + 'px';
+}
+
+document.getElementById('tutorialBtn').onclick = startTutorial;
+document.getElementById('tutorialSkip').onclick = () => tutorial.close();
+tutorialBack.onclick = () => showStep(tutorialIndex - 1);
+tutorialNext.onclick = () => tutorialIndex === tutorialSteps.length - 1 ? tutorial.close() : showStep(tutorialIndex + 1);
+tutorial.onkeydown = e => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    showStep(tutorialIndex + (e.key === 'ArrowLeft' ? -1 : 1));
+  }
+};
+tutorial.onclose = () => {
+  clearPreview();
+  showArea(previousArea);
+  document.querySelector('.page').scrollTop = previousScroll;
+  document.getElementById('profileBtn').focus({ preventScroll: true });
+  if (!state.settings.tutorial_seen) ask('/api/look', { tutorial_seen: true }).catch(e => fail(e.message));
+};
+window.addEventListener('resize', positionTutorial);
+new ResizeObserver(positionTutorial).observe(tutorialCard);
 
 if (document.documentElement.dataset.riskPending === 'true') {
   const risk = document.getElementById('risk');

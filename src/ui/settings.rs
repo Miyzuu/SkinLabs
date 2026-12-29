@@ -23,6 +23,9 @@ pub(super) struct UiSettings {
     /// Stop the patcher when the app closes ([`super::close`]). Off, the mods stay in the game.
     #[serde(default = "on")]
     pub(super) stop_on_close: bool,
+    /// Local to this installation, independent of the appearance synced via Drive.
+    #[serde(default)]
+    pub(super) tutorial_seen: bool,
     #[serde(default)]
     pub(super) look: Look,
 }
@@ -60,6 +63,7 @@ impl Default for UiSettings {
             disabled_modes: None,
             allow_reduced_textures: on(),
             stop_on_close: on(),
+            tutorial_seen: false,
             look: Look::default(),
         }
     }
@@ -142,6 +146,7 @@ pub(super) fn change_look(app: &SharedApp, body: &serde_json::Value) {
     s.look.dark = chosen("dark").unwrap_or(s.look.dark);
     s.look.skin_list = chosen("skin_list").unwrap_or(s.look.skin_list);
     s.look.hide_locked = chosen("hide_locked").unwrap_or(s.look.hide_locked);
+    s.tutorial_seen = chosen("tutorial_seen").unwrap_or(s.tutorial_seen);
     let _ = app.save_settings(&s);
 }
 

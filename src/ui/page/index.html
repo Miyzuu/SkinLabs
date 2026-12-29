@@ -44,6 +44,7 @@
           <button id="accountBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Perfil</button>
           <button id="settingsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Configurações</button>
           <button id="mendAllBtn"><svg viewBox="0 0 24 24"><path d="M14 6a5 5 0 0 0-6 6L2 18l4 4 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-4Z"/></svg>Reparar mods</button>
+          <button id="tutorialBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Refazer tutorial</button>
           <button id="disableAllBtn" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg>Desabilitar biblioteca inteira</button>
           <button data-window="quit"><svg viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>Sair do SkinLabs</button>
         </div>
@@ -393,6 +394,27 @@
       <footer><button type="button" class="btn btn-outline" data-window="quit">Sair</button>
         <button id="riskAccept" class="btn btn-primary" disabled>Aceitar e continuar</button></footer>
     </form>
+  </dialog>
+  <dialog id="tutorial" aria-labelledby="tutorialTitle" aria-describedby="tutorialText">
+    <div id="tutorialSpot" aria-hidden="true"></div>
+    <section id="tutorialCard">
+      <div class="tutorial-head"><strong id="tutorialChapter"></strong><span id="tutorialCount"></span></div>
+      <progress id="tutorialProgress" aria-label="Progresso do tutorial"></progress>
+      <div id="tutorialBody" aria-live="polite" aria-atomic="true" tabindex="0">
+        <h2 id="tutorialTitle"></h2>
+        <div id="tutorialDemo" hidden aria-hidden="true">
+          <span></span><span class="btn btn-outline">Aplicar agora</span>
+          <span class="switch" aria-checked="true"><span class="switch-thumb"></span></span>
+        </div>
+        <p id="tutorialText"></p>
+        <p id="tutorialTip"></p>
+      </div>
+      <footer>
+        <button class="btn btn-ghost" id="tutorialSkip">Pular tutorial</button>
+        <button class="btn btn-outline" id="tutorialBack">Voltar</button>
+        <button class="btn btn-primary" id="tutorialNext" autofocus>Próxima etapa</button>
+      </footer>
+    </section>
   </dialog>
   <script src="/app.js"></script>
 </body>

@@ -112,6 +112,7 @@ fn test_app(name: &str) -> (SharedApp, PathBuf) {
             disabled_modes: Some(vec!["map453".into()]),
             allow_reduced_textures: false,
             stop_on_close: true,
+            tutorial_seen: false,
             look: Look::default(),
         }),
         job: Mutex::new(JobStatus::default()),
@@ -203,6 +204,8 @@ fn look_is_saved() {
     assert!(read(r#"{"game_dir":"C:/x","locale":"fr_FR","look":{"dark":true}}"#).dark);
 
     *app.patcher_active.lock().unwrap() = true;
+    assert_eq!(page_state(&app)["settings"]["tutorial_seen"], false);
+    change_look(&app, &serde_json::json!({"tutorial_seen": true}));
     change_look(&app, &serde_json::json!({"skin_list": true}));
     change_look(&app, &serde_json::json!({"dark": false}));
     change_look(&app, &serde_json::json!({"dark": "no"}));
@@ -212,6 +215,8 @@ fn look_is_saved() {
     );
     let saved = read(&fs::read_to_string(dir.join("ui_settings.json")).unwrap());
     assert!(!saved.dark && saved.skin_list && saved.hide_locked);
+    let settings: UiSettings = serde_json::from_slice(&fs::read(dir.join("ui_settings.json")).unwrap()).unwrap();
+    assert!(settings.tutorial_seen);
     assert!(!*app.sync_pending.lock().unwrap());
     let _ = fs::remove_dir_all(&dir);
 }
@@ -547,6 +552,7 @@ fn app_with(name: &str, s: &Applied) -> (Arc<SharedApp>, PathBuf) {
         disabled_modes: None,
         allow_reduced_textures: false,
         stop_on_close: true,
+        tutorial_seen: false,
         look: Look::default(),
     });
     app.patcher_active = Mutex::new(true);
