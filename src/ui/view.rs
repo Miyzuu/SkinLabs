@@ -10,6 +10,47 @@ use crate::planning::classify::CATEGORIES;
 use crate::progress;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::path::Path;
+
+pub(super) fn diagnostics(game: &Path, state: &Path) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let dir = game.join("DATA/FINAL");
+    if !dir.is_dir() {
+        warnings.push("Pasta do jogo indisponível. Confira a pasta Game em Configurações.".into());
+        return warnings;
+    }
+    let changed = crate::apply::state::changed_files(state);
+    for name in ["Global.wad.client", "UI.wad.client", "Audio.wad.client"] {
+        let file = dir.join(name);
+        let issue = match file.metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "arquivo ausente",
+            Err(_) => "sem acesso",
+            Ok(meta) => match crate::formats::wad::read_toc(&file) {
+                Err(_) => "índice ilegível",
+                Ok(toc) if toc.iter().any(|e| u64::from(e.off) + u64::from(e.csz) > meta.len()) => "dados truncados",
+                _ if changed.iter().any(|p| norm_path(&p.to_string_lossy()) == norm_path(&file.to_string_lossy())) => {
+                    "alteração registrada pelo SkinLabs"
+                }
+                _ => continue,
+            },
+        };
+        warnings.push(format!("{name} — {issue}"));
+    }
+    warnings
+}
+
+#[test]
+fn diagnostics_distinguish_missing_and_damaged_files() {
+    let root = std::env::temp_dir().join(format!("skinlabs_diag_{}", std::process::id()));
+    let dir = root.join("DATA/FINAL");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("UI.wad.client"), b"broken").unwrap();
+    std::fs::write(dir.join("Audio.wad.client"), [82, 87, 3, 1].into_iter().chain([0; 268]).collect::<Vec<u8>>())
+        .unwrap();
+    let warnings = diagnostics(&root, &root);
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(warnings, ["Global.wad.client — arquivo ausente", "UI.wad.client — índice ilegível"]);
+}
 
 /// Same identity rule as `apply::state::remove_mod`: by path, by name only for legacy entries
 /// recorded without a path.

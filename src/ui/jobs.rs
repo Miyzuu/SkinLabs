@@ -70,7 +70,7 @@ pub(super) fn run_job(app: Arc<SharedApp>, work: impl FnOnce(&Arc<SharedApp>) + 
 /// If a reconciliation is already running, marks `sync_pending = true` so rapid toggles
 /// are coalesced and never dropped or raced!
 pub(super) fn trigger_reconcile(app: Arc<SharedApp>) {
-    if !app.allow_game_writes {
+    if super::client::stopped(&app) {
         return;
     }
     *app.sync_pending.lock().unwrap() = true;
@@ -191,9 +191,9 @@ pub(super) fn spawn_restore_job_saying(app: Arc<SharedApp>, notices: Vec<String>
                 }
                 let mut job = app.job.lock().unwrap();
                 job.last_ok = Some(if warnings.is_empty() {
-                    "Patcher stopped — League restored to 100% stock.".to_string()
+                    "Patcher stopped — no pending restoration records.".to_string()
                 } else {
-                    "Patcher stopped — files Magnolia had changed are restored; files the game replaced since were left alone.".to_string()
+                    "Patcher stopped — some files were skipped. Repair League in the Riot Client.".to_string()
                 });
                 job.warnings = warnings;
                 job.notices = notices;

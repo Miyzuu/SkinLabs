@@ -29,9 +29,10 @@ fn restore_writes_back_only_what_magnolia_wrote() {
     let (changed, p_changed, _, _) = fk.patched("C.wad.client", "m", true);
     write_at(&p_changed, changed.slot_offset, b"NEW-PATCH-BYTES17");
     write_at(&p_changed, (V3_HEADER_LEN + 32 + 24) as u64, &0xdead_beefu64.to_le_bytes());
-    // File got shorter than the slot -> skipped.
+    // A valid, smaller WAD after a game update -> skipped.
     let (short, p_short, _, _) = fk.patched("D.wad.client", "m", true);
-    fs::write(&p_short, b"RW").unwrap();
+    let (small, _) = fake_wad(&[(1, vec![1])]);
+    fs::write(&p_short, &small).unwrap();
     // Legacy record (no written hash): restored when the TOC still has the slot ...
     let (legacy_ok, p_legacy_ok, orig_l, _) = fk.patched("E.wad.client", "m", false);
     // ... skipped when the WAD layout changed.
@@ -44,7 +45,7 @@ fn restore_writes_back_only_what_magnolia_wrote() {
     assert_eq!(slot_now(&p_ours, &ours), orig);
     assert_eq!(slot_now(&p_stock, &stock), orig_s);
     assert_eq!(slot_now(&p_changed, &changed), b"NEW-PATCH-BYTES17");
-    assert_eq!(fs::read(&p_short).unwrap(), b"RW");
+    assert_eq!(fs::read(&p_short).unwrap(), small);
     assert_eq!(slot_now(&p_legacy_ok, &legacy_ok), orig_l);
     assert_eq!(fs::read(&p_legacy_moved).unwrap().len(), V3_HEADER_LEN + 32 + 60);
     assert_eq!(warnings.len(), 3, "{warnings:#?}");
@@ -53,6 +54,50 @@ fn restore_writes_back_only_what_magnolia_wrote() {
     assert!(warnings.iter().any(|w| w.contains("F.wad.client")));
     // Every backup was handled and dropped.
     assert_eq!(fs::read_dir(&fk.backups).unwrap().count(), 0);
+}
+
+#[test]
+fn missing_or_truncated_wad_keeps_slot_backup_until_repaired() {
+    let fk = Fake::new("unreadable_slot");
+    let (ps, path, orig, _) = fk.patched("UI.wad.client", "m", true);
+    let mut st = fk.state_of(&["m"]);
+    st.patched_slots = vec![ps.clone()];
+    let sd = fk.write_state(&st);
+    let intact = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert!(restore_all(&sd).is_err());
+    fs::write(&path, b"RW").unwrap();
+    assert!(restore_all(&sd).is_err());
+    fs::write(&path, &intact[..intact.len() - 1]).unwrap();
+    assert!(restore_all(&sd).is_err());
+    assert_eq!(fs::read(&ps.backup_chunk_path).unwrap(), orig);
+    fs::write(&path, intact).unwrap();
+    assert!(restore_all(&sd).unwrap().is_empty());
+    assert_eq!(slot_now(&path, &ps), orig);
+}
+
+#[test]
+fn retry_keeps_older_layer_until_newer_backup_is_available() {
+    let fk = Fake::new("retry_overlap");
+    let (first, path, orig, intermediate) = fk.patched("Global.wad.client", "m", true);
+    let latest = b"SECOND-PATCH-0017";
+    write_at(&path, first.slot_offset, latest);
+    let missing = fk.backups.join("later.chunk");
+    let second = PatchedSlotBackup {
+        backup_chunk_path: missing.to_string_lossy().into_owned(),
+        orig_chunk_sha256: sha256_bytes(&intermediate),
+        written_sha256: sha256_bytes(latest),
+        ..first.clone()
+    };
+    let mut st = fk.state_of(&["m"]);
+    st.patched_slots = vec![first.clone(), second];
+    let sd = fk.write_state(&st);
+    assert!(restore_all(&sd).is_err());
+    assert_eq!(load_state(&sd).unwrap().unwrap().patched_slots.len(), 2);
+    assert_eq!(slot_now(&path, &first), latest);
+    fs::write(missing, intermediate).unwrap();
+    assert!(restore_all(&sd).unwrap().is_empty());
+    assert_eq!(slot_now(&path, &first), orig);
 }
 
 #[test]

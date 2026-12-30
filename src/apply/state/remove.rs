@@ -67,7 +67,7 @@ fn keep_failed(mut state: ActiveState, run: &RestoreRun) -> ActiveState {
 /// others: they stay in the state with their backups, and the call fails listing them.
 pub fn restore_all(state_dir: &Path) -> Result<Vec<String>> {
     let Some(state) = load_state(state_dir)? else {
-        println!("No active mod applied (game files are stock).");
+        println!("No restoration records found. Game integrity was not checked.");
         return Ok(Vec::new());
     };
     if is_league_running() {
@@ -84,7 +84,7 @@ pub fn restore_all(state_dir: &Path) -> Result<Vec<String>> {
     run.drop_obsolete();
     let res = run.result();
     match &res {
-        Ok(w) if w.is_empty() => println!("All game files restored to 100% verified stock!"),
+        Ok(w) if w.is_empty() => println!("Restoration finished for the recorded changes only."),
         Ok(w) => println!("Restore finished; {} target(s) skipped because the game changed them.", w.len()),
         Err(_) => println!("Restore incomplete: some files could not be restored (see the error)."),
     }

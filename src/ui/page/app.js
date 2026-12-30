@@ -113,8 +113,8 @@ const PT = [
   [/Something went wrong inside Magnolia\. Stop the patcher to get stock files back\./, 'Algo deu errado no motor. Desligue os mods para voltar aos arquivos originais.'],
   [/Magnolia is still busy\. Try again in a moment\./, 'O SkinLabs ainda está ocupado. Tente de novo em instantes.'],
   [/^Restoring stock files…$/, 'Devolvendo os arquivos originais…'],
-  [/^Patcher stopped — League restored to 100% stock\.$/, 'Mods desligados. O jogo está com os arquivos originais.'],
-  [/^Patcher stopped — files.*$/, 'Mods desligados. O que o SkinLabs mudou foi devolvido; o que o jogo já tinha trocado ficou como está.'],
+  [/^Patcher stopped — no pending restoration records\.$/, 'Sem restaurações pendentes no SkinLabs. Se o Vanguard exibiu um alerta, repare o LoL no Riot Client.'],
+  [/^Patcher stopped — some files.*$/, 'Alguns arquivos foram ignorados. Repare o LoL no Riot Client antes de jogar.'],
   [/^This match runs without some or all of your mods.*$/, 'Esta partida está sem alguns dos seus mods: os arquivos ainda eram os originais. Eles entram sozinhos depois dela.'],
   [/^The Riot client put the original files back.*$/, 'O cliente da Riot repôs os arquivos originais, como faz antes de abrir o LoL. Os mods voltam sozinhos quando o cliente do LoL abrir.'],
   [/^(Your mods go in by themselves in a moment|A match started before all mods were in the game).*$/, 'A partida abriu antes de todos os mods entrarem: eles entram depois dela.'],
@@ -288,6 +288,7 @@ window.addEventListener('mouseup', (e) => {
 function render() {
   if (!state) return;
   const mods = state.mods || [];
+  checkGameFiles();
   renderPatcher(mods);
   renderBanners();
   renderMessages();
@@ -396,8 +397,31 @@ function put(id, parts) {
 }
 
 // What stays until it is no longer so.
+let diagnosticKey = '', fileWarnings = [];
+async function checkGameFiles() {
+  if (state.job?.running || state.league_running) {
+    diagnosticKey = '';
+    fileWarnings = [];
+    return;
+  }
+  const key = JSON.stringify([state.settings.game_dir, state.active_count, state.client.stopped]);
+  if (key === diagnosticKey) return;
+  diagnosticKey = key;
+  try {
+    const result = await api('POST', '/api/diagnostics', {});
+    if (key !== diagnosticKey) return;
+    fileWarnings = result.warnings;
+  } catch {
+    if (key !== diagnosticKey) return;
+    fileWarnings = ['Não foi possível verificar os arquivos do jogo.'];
+  }
+  renderBanners();
+}
 function renderBanners() {
   const banners = [];
+  if (fileWarnings.length) {
+    banners.push(`<div class="banner banner-warn"><div><strong>Diagnóstico do LoL</strong><ul>${fileWarnings.map(w => '<li>' + esc(w) + '</li>').join('')}</ul>Restaure as alterações antes de jogar. Se o Vanguard alertou sobre arquivos, repare o LoL no Riot Client.</div><button class="btn btn-outline btn-xs" data-recheck>Verificar novamente</button></div>`);
+  }
   // Applied mods that are not safe in a game mode the user does not play: always shown while
   // they are applied (not dismissible).
   const modeWarnings = state.mode_warnings || [];
@@ -411,7 +435,7 @@ function renderBanners() {
   }
   const client = state.client;
   if (client.stopped) {
-    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods parados.</strong> A última partida acabou com erro de arquivo corrompido, então o jogo voltou aos arquivos originais. Se isso se repetir, a Riot pode estar bloqueando mods: não religue.</span><div><button class="btn btn-outline btn-xs" data-resume>Religar mesmo assim</button></div></div>');
+    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods parados.</strong> A pausa não confirma a restauração. Após um alerta do Vanguard, repare pelo Riot Client e não religue os mods.</span><div><button class="btn btn-outline btn-xs" data-resume>Religar mesmo assim</button></div></div>');
   }
   if (client.plugin_problem) {
     banners.push(`<div class="banner banner-warn"><span><strong>Sem botão na seleção de campeões.</strong> ${esc(client.plugin_problem)}</span></div>`);
@@ -656,6 +680,7 @@ function renderCard(m) {
 }
 
 document.getElementById('banners').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-recheck]')) { diagnosticKey = ''; checkGameFiles(); }
   if (e.target.closest('[data-resume]')) act('/api/resume');
   if (e.target.closest('[data-end-search]')) act('/api/end-search');
   if (e.target.closest('[data-swap]')) {

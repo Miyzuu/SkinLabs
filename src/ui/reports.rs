@@ -66,7 +66,17 @@ fn clean(s: &str) -> String {
                 "summonerid",
                 "session",
                 "api_key",
+                "api-key",
                 "apikey",
+                "access key",
+                "ghp_",
+                "github_pat_",
+                "ya29.",
+                "gocsp-",
+                "client_id",
+                "code=",
+                "/users/",
+                "/home/",
                 "command line",
                 "linha de comando",
                 "cookie",
@@ -89,6 +99,22 @@ fn clean(s: &str) -> String {
         .map(|l| l.chars().filter(|c| !c.is_control() && !matches!(c, '<' | '>')).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
+}
+fn evidence(raw: &str) -> &'static str {
+    if raw.trim().is_empty() {
+        return "Log da partida indisponível ou vazio.";
+    }
+    let text = raw.to_ascii_lowercase();
+    if ["installation is corrupt", "integrity violation", "your game files are corrupted"]
+        .iter()
+        .any(|s| text.contains(s))
+    {
+        "O log menciona falha de integridade. Feche o jogo e repare o LoL no Riot Client antes de jogar."
+    } else if text.contains("fatal error") {
+        "O log registra um erro fatal sem mensagem explícita de integridade no trecho analisado."
+    } else {
+        "O trecho analisado não confirma falha de integridade. Alertas externos podem não aparecer no log."
+    }
 }
 // Do not copy arbitrary log messages, arguments or identifiers.
 fn events(raw: &str) -> String {
@@ -232,7 +258,7 @@ fn collect(
     let dir = PathBuf::from(app.settings.lock().unwrap().game_dir.clone());
     let client = dir.parent().and_then(|p| latest(&p.join("Logs/LeagueClient Logs"), "LeagueClient.log"));
     let net = game.and_then(Path::parent).and_then(|d| latest(d, "_netlog.txt"));
-    let kind = if crash { "Crash" } else { "Bug" };
+    let kind = if crash { "Partida interrompida" } else { "Bug" };
     let title = format!(
         "[{kind}] {} — {} — SkinLabs {} / patch {version}",
         champions.join(", "),
@@ -241,10 +267,28 @@ fn collect(
     );
     let event =
         if crash && !cfg!(test) && windows_error() { "Application Error 1000 (LoL, últimos 3 min)" } else { "n/d" };
-    let summary=format!("{title}\nInício do log: {} · Observado: {now} · Último registro: {duration}\nSaída: {} · Windows: {event}\nMods aplicados:\n{details}",start.unwrap_or("n/d"),exit.map(|x|format!("0x{x:08X}")).unwrap_or("n/d".into()));
+    let context = if crash {
+        "O encerramento pode ter sido forçado. A presença de mods não confirma a causa."
+    } else {
+        "O log mais recente pode pertencer a outra partida. Os mods refletem o estado atual."
+    };
+    let public_title = format!("[{kind}] SkinLabs {} / patch {version}", super::client::VERSION);
+    let findings = format!("{}\n{context}", evidence(&raw));
+    let checks = super::view::diagnostics(&dir, &app.state_dir);
+    let local = if checks.is_empty() {
+        "Índices legíveis. Originalidade não verificada.".to_string()
+    } else {
+        checks.join("\n")
+    };
+    let summary = format!(
+        "{title}\n{findings}\nDiagnóstico local na coleta (Global, UI, Audio)\n{local}\nInício do log: {} · Observado: {now} · Último registro: {duration}\nSaída: {} · Windows: {event}\nMods registrados ({})\n{details}",
+        start.unwrap_or("n/d"),
+        exit.map(|x| format!("0x{x:08X}")).unwrap_or("n/d".into()),
+        mods.len()
+    );
     let skinlog = tail(&log::path(&app.state_dir));
     let session = skinlog.rsplit_once(" started, engine Magnolia").map(|(_, s)| s).unwrap_or(&skinlog);
-    let info = json!({"id":id,"title":title,"resumo.md":summary,"SkinLabs.log":events(session),"r3dlog.txt":events(&raw),"netlog.txt":net.map(|p|events(&tail(&p))),"cliente.log":client.map(|p|events(&tail(&p))),"patch":version,"mods":keys});
+    let info = json!({"id":id,"title":public_title,"findings":findings,"resumo.md":summary,"SkinLabs.log":events(session),"r3dlog.txt":events(&raw),"netlog.txt":net.map(|p|events(&tail(&p))),"cliente.log":client.map(|p|events(&tail(&p))),"patch":version,"mods":keys});
     let _guard = LOCK.lock().unwrap();
     if crash {
         archive(&root, &id, &info, &[])?;
@@ -304,8 +348,12 @@ pub(super) fn suspects(app: &SharedApp) -> Vec<String> {
 }
 fn issue(info: &Value) -> Result<url::Url> {
     let mut url = url::Url::parse("https://github.com/Miyzuu/SkinLabs/issues/new")?;
-    let summary = info["resumo.md"].as_str().unwrap_or_default();
-    let notes = info["relato.txt"].as_str().unwrap_or_default();
+    // Older reports embedded mod names in both the title and summary. Keep those local.
+    let (title, summary) = match (info["title"].as_str(), info["findings"].as_str()) {
+        (Some(title), Some(findings)) => (title, findings),
+        _ => ("[Bug] SkinLabs", "Relatório de versão anterior."),
+    };
+    let notes = clean(info["relato.txt"].as_str().unwrap_or_default());
     let body = format!(
         "{}\n\n{}\n\nRevise e anexe o ZIP manualmente.",
         summary.chars().take(720).collect::<String>(),
@@ -315,7 +363,7 @@ fn issue(info: &Value) -> Result<url::Url> {
         url.set_query(None);
         url.query_pairs_mut()
             .append_pair("template", "bug.md")
-            .append_pair("title", &info["title"].as_str().unwrap_or_default().chars().take(140).collect::<String>())
+            .append_pair("title", &title.chars().take(140).collect::<String>())
             .append_pair("body", &body.chars().take(limit).collect::<String>());
         if url.as_str().len() < 1950 {
             return Ok(url);
@@ -377,6 +425,24 @@ pub(super) fn handle(app: &Arc<SharedApp>, body: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn report_distinguishes_integrity_signals_from_an_unexplained_exit() {
+        assert!(evidence("FATAL ERROR - Installation is corrupt").contains("Riot Client"));
+        assert!(evidence("INTEGRITY VIOLATION").contains("Riot Client"));
+        assert!(evidence("FATAL ERROR").contains("erro fatal"));
+        assert!(evidence("ERROR BuffHashMap").contains("não confirma"));
+        assert!(evidence("").contains("indisponível"));
+    }
+    #[test]
+    fn public_draft_excludes_local_mod_details_and_credentials() {
+        let mut info = json!({"title":"[Bug] SkinLabs", "findings":"Indício", "resumo.md":"private",
+            "relato.txt":"Loja\nC:/Users/private\nghp_private\ncode=private"});
+        let link = issue(&info).unwrap();
+        assert!(link.as_str().contains("Loja") && !link.as_str().contains("private"));
+        info["title"] = json!("private");
+        info["findings"] = Value::Null;
+        assert!(!issue(&info).unwrap().as_str().contains("private"));
+    }
     #[test]
     fn logs_do_not_copy_credentials() {
         let log = "12.40 | ERROR | IP 10.1.2.3 token=abc account 123456\n13 | INFO | hello";

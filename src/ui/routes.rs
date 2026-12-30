@@ -141,6 +141,10 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
         serde_json::from_slice(body).map_err(|_| invalid("invalid json")).and_then(|v| act(app, &v))
     };
     Some(match path {
+        "/api/diagnostics" => {
+            let dir = app.settings.lock().unwrap().game_dir.clone();
+            Ok(json!({"warnings":super::view::diagnostics(std::path::Path::new(&dir), &app.state_dir)}))
+        }
         "/api/report" => with_body(|app, body| super::reports::handle(app, body).map_err(invalid)),
         "/api/cloud" => with_body(|app, body| super::cloud::handle(app, body).map_err(invalid)),
         "/api/toggle" => with_body(toggle),
