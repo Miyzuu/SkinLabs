@@ -27,7 +27,7 @@ pub enum Stopped {
 
 /// Whether the patcher has to stop before the app closes.
 pub(super) fn has_to_stop(app: &SharedApp) -> bool {
-    if !app.settings.lock().unwrap().stop_on_close {
+    if app.allow_game_writes && !app.settings.lock().unwrap().stop_on_close {
         return false;
     }
     if app.job.lock().unwrap().running {

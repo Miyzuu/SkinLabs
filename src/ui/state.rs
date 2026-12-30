@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
 pub(super) struct SharedApp {
+    pub(super) allow_game_writes: bool,
     /// The container catalog in use; replaced after a refresh (`catalog::update`). Take a snapshot
     /// with [`SharedApp::catalog`] once per operation.
     pub(super) catalog: RwLock<Arc<Catalog>>,

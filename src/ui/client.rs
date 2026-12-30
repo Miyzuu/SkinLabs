@@ -146,7 +146,7 @@ fn fill_skins(app: &SharedApp) {
 /// Put the skin `id` on `champion`, or none, and take its other custom skins off. One save and one sync.
 pub(super) fn choose(app: &Arc<SharedApp>, champion: &str, id: Option<&str>) -> Result<(), Refused> {
     unless_league_runs(app)?;
-    if id.is_some() {
+    if !app.allow_game_writes || id.is_some() {
         refuse_when_stopped(app)?;
     }
     let chosen = {
@@ -442,10 +442,13 @@ fn stopped_path(app: &SharedApp) -> PathBuf {
 
 /// Whether the mods stay out of the game until the user says otherwise.
 pub(super) fn stopped(app: &SharedApp) -> bool {
-    stopped_path(app).is_file()
+    !app.allow_game_writes || stopped_path(app).is_file()
 }
 
 pub(super) fn refuse_when_stopped(app: &SharedApp) -> Result<(), Refused> {
+    if !app.allow_game_writes {
+        return Err(not_now("Aplicação desativada por risco de banimento."));
+    }
     if stopped(app) {
         return Err(not_now("os mods estão parados desde a última partida: religue-os na janela do SkinLabs"));
     }

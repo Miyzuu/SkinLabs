@@ -175,6 +175,9 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
             .and_then(|()| spawn_apply_job(app.clone()).map_err(not_now))
             .map(|()| page_state(app)),
         "/api/resume" => {
+            if !app.allow_game_writes {
+                return Some(Err(not_now("Aplicação desativada por segurança.")));
+            }
             client::resume(app);
             Ok(page_state(app))
         }

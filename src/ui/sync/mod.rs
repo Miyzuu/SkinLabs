@@ -85,6 +85,7 @@ struct Sync<'a> {
 /// mods that can't stay are turned off and `report` says why. `Err`: nothing could be decided, or the
 /// files can't be changed.
 pub(super) fn reconcile_once(app: &SharedApp, report: &mut Report) -> Result<String> {
+    anyhow::ensure!(app.allow_game_writes, "Aplicação desativada por segurança.");
     let _files = app.files_alone();
     if is_league_running() {
         keep_switches_honest(app);

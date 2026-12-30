@@ -70,6 +70,9 @@ pub(super) fn run_job(app: Arc<SharedApp>, work: impl FnOnce(&Arc<SharedApp>) + 
 /// If a reconciliation is already running, marks `sync_pending = true` so rapid toggles
 /// are coalesced and never dropped or raced!
 pub(super) fn trigger_reconcile(app: Arc<SharedApp>) {
+    if !app.allow_game_writes {
+        return;
+    }
     *app.sync_pending.lock().unwrap() = true;
     {
         let mut job = app.job.lock().unwrap();
@@ -133,6 +136,7 @@ pub(super) fn trigger_reconcile(app: Arc<SharedApp>) {
 }
 
 pub(super) fn spawn_apply_job(app: Arc<SharedApp>) -> Result<()> {
+    anyhow::ensure!(app.allow_game_writes, "Aplicação desativada por segurança.");
     if is_league_running() {
         bail!(LEAGUE_RUNS);
     }

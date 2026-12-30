@@ -101,6 +101,7 @@ fn test_app(name: &str) -> (SharedApp, PathBuf) {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let app = SharedApp {
+        allow_game_writes: true, // Legacy simulations on temporary files only.
         catalog: RwLock::new(Arc::new(Catalog::default())),
         catalog_note: Mutex::default(),
         state_dir: dir.clone(),
@@ -1613,4 +1614,21 @@ fn crash_reports_are_local_and_dismissible() -> anyhow::Result<()> {
     assert!(Path::new(manual["path"].as_str().unwrap()).exists());
     fs::remove_dir_all(dir)?;
     Ok(())
+}
+
+#[test]
+fn integrity_lock_restores_and_refuses_manual_and_automatic_application() {
+    let s = Applied::new("for_integrity_lock");
+    let (mut app, dir) = app_with("integrity_lock", &s);
+    Arc::get_mut(&mut app).unwrap().allow_game_writes = false;
+    after_match(&app);
+    s.assert_stock();
+    assert!(stopped(&app));
+    assert!(spawn_apply_job(app.clone()).is_err());
+    assert!(choose(&app, "briar", Some("a")).is_err());
+    trigger_reconcile(app.clone());
+    super::client::answer(&app, &Request { method: "POST".into(), path: "/client/begin".into(), body: vec![] });
+    assert!(!app.job.lock().unwrap().running && !*app.sync_pending.lock().unwrap());
+    s.assert_stock();
+    let _ = fs::remove_dir_all(dir);
 }
