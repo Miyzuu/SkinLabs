@@ -417,6 +417,7 @@ async function checkGameFiles() {
   }
   renderBanners();
 }
+let pauseNoticeDismissed = false;
 function renderBanners() {
   const banners = [];
   if (fileWarnings.length) {
@@ -434,8 +435,9 @@ function renderBanners() {
     banners.push(`<div class="banner banner-error"><span>${esc(state.state_error)}</span></div>`);
   }
   const client = state.client;
-  if (client.stopped) {
-    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods pausados.</strong> A pausa continua entre partidas e reinicializações até você clicar em Ligar mods. Após um alerta do Vanguard, repare o jogo pelo Riot Client e não religue os mods.</span></div>');
+  if (!client.stopped) pauseNoticeDismissed = false;
+  if (client.stopped && !pauseNoticeDismissed) {
+    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods pausados.</strong> A pausa continua entre partidas e reinicializações até você clicar em Ligar mods. Após um alerta do Vanguard, repare o jogo pelo Riot Client e não religue os mods.</span><button type="button" class="btn btn-ghost btn-icon" data-dismiss-pause aria-label="Fechar aviso de mods pausados" title="Fechar aviso"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>');
   }
   if (client.plugin_problem) {
     banners.push(`<div class="banner banner-warn"><span><strong>Sem botão na seleção de campeões.</strong> ${esc(client.plugin_problem)}</span></div>`);
@@ -680,6 +682,11 @@ function renderCard(m) {
 }
 
 document.getElementById('banners').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-dismiss-pause]')) {
+    pauseNoticeDismissed = true;
+    renderBanners();
+    return;
+  }
   if (e.target.closest('[data-recheck]')) { diagnosticKey = ''; checkGameFiles(); }
   if (e.target.closest('[data-end-search]')) act('/api/end-search');
   if (e.target.closest('[data-swap]')) {
