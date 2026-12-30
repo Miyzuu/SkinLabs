@@ -249,7 +249,6 @@ fn collect(
     if crash {
         archive(&root, &id, &info, &[])?;
         write_atomic(&root.join(format!("{id}.json")), &serde_json::to_vec(&info)?)?;
-        write_atomic(&root.join("pending.json"), &serde_json::to_vec(&info)?)?;
         let history = root.join("history.json");
         let mut seen = read(&history);
         if seen["patch"] != version {
@@ -257,6 +256,8 @@ fn collect(
         }
         seen["matches"][&id] = info["mods"].clone();
         write_atomic(&history, &serde_json::to_vec(&seen)?)?;
+        // Announce the report only once its history is visible to the UI.
+        write_atomic(&root.join("pending.json"), &serde_json::to_vec(&info)?)?;
     }
     Ok(info)
 }
