@@ -506,7 +506,7 @@ function build() {
 export function status({ offer: o, message: m, working: w, late, shows }) {
   if (m) return [m, 'bad'];
   if (!o) return ['Procurando suas skins…', ''];
-  if (o.stopped) return ['Aplicação de mods desativada por risco de banimento.', 'bad'];
+  if (o.stopped) return ['Os mods estão desligados desde a última partida. Religue-os na janela do SkinLabs.', 'bad'];
   const on = o.mods.find((x) => x.enabled);
   if (w || o.busy) return [/download/i.test(o.step || '') ? 'Preparando… (baixando arquivos)' : 'Aplicando…', ''];
   if (on?.applied && !shows) return ['A custom não aparece na skin oficial escolhida.', 'bad'];

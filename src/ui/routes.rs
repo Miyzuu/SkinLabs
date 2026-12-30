@@ -47,7 +47,7 @@ pub(super) fn not_now(e: impl std::fmt::Display) -> Refused {
 }
 
 // Bump this value whenever the risk notice changes. Never inherit consent from Magnolia.
-const TERMS: &str = "skinlabs-risk-v1";
+const TERMS: &str = "skinlabs-risk-v2";
 
 pub(super) struct Consent {
     started: std::sync::Once,

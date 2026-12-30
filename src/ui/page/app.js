@@ -363,7 +363,7 @@ function renderPatcher(mods) {
   const patcherBtn = document.getElementById('patcherBtn');
   const patcherIcon = document.getElementById('patcherIconWrap');
   const patcherText = document.getElementById('patcherBtnText');
-  patcherBtn.disabled = !patcherOn || localImporting || state.league_running || jobRunning;
+  patcherBtn.disabled = localImporting || state.league_running || jobRunning;
   const wantedIcon = jobRunning ? 'spin' : 'power';
   if (patcherIcon.dataset.icon !== wantedIcon) {
     patcherIcon.dataset.icon = wantedIcon;
@@ -374,12 +374,12 @@ function renderPatcher(mods) {
     patcherText.textContent = pt(state.job.step || 'Syncing…');
   } else if (patcherOn) {
     patcherBtn.className = 'btn btn-patcher-on';
-    patcherText.textContent = `Restaurar originais (${activeCount})`;
+    patcherText.textContent = `Aplicados ao jogo (${activeCount})`;
     patcherBtn.title = 'Clique para tirar os mods e devolver os arquivos originais';
   } else {
     patcherBtn.className = 'btn btn-outline';
-    patcherText.textContent = 'Mods pausados';
-    patcherBtn.title = 'Aplicação desativada por segurança';
+    patcherText.textContent = 'Ligar mods';
+    patcherBtn.title = 'Coloca no jogo as skins escolhidas e os outros mods habilitados';
   }
 
   document.getElementById('mendAllBtn').disabled = !mods.length || state.league_running || !!state.client.checking;
@@ -411,7 +411,7 @@ function renderBanners() {
   }
   const client = state.client;
   if (client.stopped) {
-    banners.push('<div class="banner banner-error" role="alert"><span><strong>Aplicação de mods desativada por risco de banimento.</strong> Se o Vanguard alertou sobre arquivos alterados, feche o jogo e repare o LoL pelo Riot Client.</span></div>');
+    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods parados.</strong> A última partida acabou com erro de arquivo corrompido, então o jogo voltou aos arquivos originais. Se isso se repetir, a Riot pode estar bloqueando mods: não religue.</span><div><button class="btn btn-outline btn-xs" data-resume>Religar mesmo assim</button></div></div>');
   }
   if (client.plugin_problem) {
     banners.push(`<div class="banner banner-warn"><span><strong>Sem botão na seleção de campeões.</strong> ${esc(client.plugin_problem)}</span></div>`);
@@ -543,7 +543,12 @@ function updateCard(m) {
   card.classList.toggle('enabled', isOn(m));
   const sw = card.querySelector('.switch');
   if (sw) sw.setAttribute('aria-checked', String(isOn(m)));
-
+  const use = card.querySelector('.card-use');
+  if (use && (use.disabled === !!m.available || use.getAttribute('aria-pressed') !== String(!!m.enabled) || use.dataset.applied !== String(!!m.applied))) {
+    const focused = document.activeElement === use;
+    use.outerHTML = useButton(m);
+    if (focused) card.querySelector('.card-use').focus({preventScroll:true});
+  }
   const dot = card.querySelector('.live-dot');
   if (dot) dot.style.display = m.applied ? '' : 'none';
   // Rebuilt only when its content changes (keeps an open popover open).
@@ -608,6 +613,12 @@ function renderChampion(c, itsMods) {
     </button>`;
 }
 
+// Put a skin on its champion without the champion select, or take it off.
+function useButton(m) {
+  const title = m.enabled ? 'Voltar à skin oficial' : 'Usar esta skin já, sem passar pela seleção de campeões';
+  return `<button class="btn btn-xs card-use ${m.enabled ? 'btn-primary' : 'btn-outline'}" title="${title}" data-applied="${!!m.applied}" aria-pressed="${!!m.enabled}" ${m.available ? '' : 'disabled'} onclick="useSkin('${esc(m.id)}')">${m.enabled ? (m.applied ? 'Em uso' : 'Selecionada') : 'Aplicar agora'}</button>`;
+}
+
 function renderCard(m) {
   const subParts = [];
   if (m.champion) subParts.push(championName(m.champion));
@@ -636,7 +647,7 @@ function renderCard(m) {
           </div>
         </div>
         <button class="btn btn-ghost btn-icon card-gear" title="Ajustes, conserto e versão nova" aria-label="Ajustes de ${esc(m.name)}" onclick="openModSettings('${esc(m.id)}')">${GEAR_SVG}</button>
-
+        ${m.is_skin ? useButton(m) : ''}
         <button class="switch" role="switch" aria-checked="${isOn(m)}" title="${m.is_skin ? 'Mostrar na seleção de campeões' : 'Entra no jogo'}" aria-label="${m.is_skin ? 'Mostrar na seleção' : 'Habilitar'} ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
           <span class="switch-thumb"></span>
         </button>
@@ -645,7 +656,7 @@ function renderCard(m) {
 }
 
 document.getElementById('banners').addEventListener('click', async (e) => {
-
+  if (e.target.closest('[data-resume]')) act('/api/resume');
   if (e.target.closest('[data-end-search]')) act('/api/end-search');
   if (e.target.closest('[data-swap]')) {
     const { id, found } = state.client.hunt;
@@ -802,6 +813,11 @@ window.toggleMod = async (id) => {
   await (m.is_skin ? act('/api/offer', { id, available: enabled }) : act('/api/toggle', { id, enabled }));
   if (pendingToggles.get(id)?.seq === seq) pendingToggles.delete(id);
   refresh();
+};
+
+window.useSkin = (id) => {
+  const m = findMod(id);
+  if (m) act('/api/use', { champion: m.champion, id: m.enabled ? null : id });
 };
 
 // Look at mods again and mend them: `mending` is the id of one, or '' for all, until that is done.
@@ -1094,7 +1110,7 @@ document.getElementById('disableConfirm').onclick = () => {
   if (!document.getElementById('disableAllBtn').disabled) act('/api/disable-all');
 };
 document.getElementById('patcherBtn').onclick = () => {
-  if (state?.patcher_active) act('/api/patcher/stop');
+  if (state) act(state.patcher_active ? '/api/patcher/stop' : '/api/patcher/start');
 };
 
 // Between cards and rows, each mod on the screen moves to its new place, one after the other: its picture flies
@@ -1427,13 +1443,15 @@ const tutorialSteps = [
     'Não encontrou? Limpe a busca, escolha Todos os mods e volte ao filtro Todos.'],
   ['Biblioteca', '#statusFilters', 'Confira o estado de cada mod',
     'Habilitados e Desabilitados filtram os cartões pela chave de cada mod. Com problemas reúne avisos, incompatibilidades e versões antigas.',
-    'O contador no jogo indica se ainda há arquivos de versões anteriores a restaurar.'],
+    'O contador “no jogo” indica quantos mods estão aplicados nos arquivos agora. Uma skin disponível no carrossel ainda pode estar fora do jogo.'],
   ['Biblioteca', '.card .switch', 'Escolha o que fica ativo',
-    'As chaves organizam as preferências da biblioteca. A aplicação de mods está desativada por segurança.',
+    'Na skin ou no croma, ligue a chave do cartão para mostrar a opção no carrossel. Em mods de som, fonte ou interface, a chave escolhe o que entra no jogo.',
     'Sem cartões? Importe um mod ao terminar o guia. A chave fica no rodapé de cada cartão.'],
-
+  ['Biblioteca', '.card-use', 'Selecione uma skin antes da fila',
+    'Clique em Aplicar agora para usar a skin sem esperar pelo carrossel. Selecionada indica a escolha salva. Em uso indica que ela já foi aplicada.',
+    'Clique na opção selecionada para voltar à skin oficial. A escolha de outra custom substitui a anterior para aquele campeão.'],
   ['Cliente do LoL', '[data-tab="plugins"]', 'Abra a aba Plugins',
-    'Abra Plugins para verificar o carregador e a lista de plugins. A aplicação de skins está desativada.',
+    'O plugin SkinLabs coloca suas skins na seleção de campeões do LoL. Abra Plugins para verificar o carregador e a lista de plugins.',
     'Plugins têm acesso à sua conta no cliente. Instale somente os de fontes confiáveis.'],
   ['Cliente do LoL', '#pluginsPower', 'Ative o carregador',
     'Confira se Carregar plugins no LoL está ligado. Se estiver desligado, leia o aviso antes de ativar. Confira também a chave do SkinLabs na lista.',
@@ -1441,8 +1459,15 @@ const tutorialSteps = [
   ['Cliente do LoL', '#pluginsRestart', 'Reinicie o cliente',
     'Depois de mudar os plugins ou atualizar o SkinLabs, use Reiniciar cliente no saguão, antes de entrar na fila. Se o cliente estiver fechado, basta abri-lo.',
     'Atualizar apenas relê a lista de plugins. Para carregar as mudanças, o cliente precisa abrir de novo.'],
-  ['Segurança', '#patcherBtn', 'Restaure os originais', 'A aplicação está bloqueada por risco de banimento.', 'Se houver mods aplicados, feche o jogo e use Restaurar originais. Se o Vanguard alertou sobre alterações, repare o LoL no Riot Client.'],
-
+  ['Na seleção', '', 'Teste com seu campeão',
+    'Deixe o SkinLabs aberto e entre na ferramenta de treino. Escolha o campeão da skin importada. Procure a capa da custom no carrossel do LoL.',
+    'A cada nova seleção, o SkinLabs tenta reaplicar os mods habilitados. Se a escolha já estiver salva, você não precisa trocar de skin.'],
+  ['Na seleção', '', 'Escolha a skin e o croma',
+    'Selecione a capa da skin. Se houver um croma compatível, abra a roleta de cores abaixo da capa e clique na cor desejada. Aguarde a indicação de que a skin está pronta.',
+    'Escolha com antecedência. As trocas param nos últimos segundos. Algumas customs exigem uma skin oficial que você já possui.'],
+  ['Na partida', '#patcherBtn', 'Acompanhe a aplicação',
+    'Ligar mods aplica as escolhas habilitadas. Aplicados ao jogo mostra quantos mods estão ativos. Fora da partida, clique nesse botão para devolver os arquivos originais.',
+    'Deixe o SkinLabs aberto ou minimizado. Ao terminar a partida, ele restaura os arquivos automaticamente e mantém suas escolhas na biblioteca.'],
   ['Manutenção', '.card-gear', 'Ajuste um mod',
     'Na engrenagem do cartão, edite o nome, o tipo e a capa. Leia os avisos e use Consertar se houver incompatibilidade.',
     'Buscar versão nova abre a busca pelo mod. Confira o autor e a versão antes de baixar a substituição.'],
@@ -1455,8 +1480,8 @@ const tutorialSteps = [
   ['Conta e atualizações', '#checkUpdate', 'Mantenha o app atualizado',
     'Abra Perfil → Configurações → Aplicativo e clique em Procurar atualização. Se houver uma nova versão, use Atualizar agora fora da partida.',
     'O X minimiza o app para a bandeja. Para encerrar de vez, escolha Sair do SkinLabs no menu do perfil.'],
-  ['Conclusão', '#tutorialBtn', 'Biblioteca pronta',
-    'Organize suas skins e configure o backup opcional no seu Drive.',
+  ['Conclusão', '#tutorialBtn', 'Tudo pronto para o treino',
+    'Confira a pasta do jogo, importe uma skin e ative o plugin. No treino, verifique o carrossel e aguarde a aplicação antes de jogar.',
     'Para rever qualquer etapa, abra o menu do perfil e clique em Refazer tutorial, logo abaixo de Reparar mods.'],
 ];
 let tutorialStarted = false;

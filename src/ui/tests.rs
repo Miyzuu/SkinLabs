@@ -101,7 +101,7 @@ fn test_app(name: &str) -> (SharedApp, PathBuf) {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let app = SharedApp {
-        allow_game_writes: true, // Legacy simulations on temporary files only.
+        allow_game_writes: true,
         catalog: RwLock::new(Arc::new(Catalog::default())),
         catalog_note: Mutex::default(),
         state_dir: dir.clone(),
@@ -143,10 +143,12 @@ fn consent_blocks_actions_before_acceptance() {
     let (app, dir) = test_app("consent");
     let app = Arc::new(app);
     let marker = dir.join("consent.txt");
-    fs::write(&marker, "outdated").unwrap();
+    fs::write(&marker, "skinlabs-risk-v1").unwrap();
     let consent = Consent::new(&app, "", false);
+    assert!(!consent.accepted());
     for (path, payload) in [
         ("/api/look", serde_json::json!({"dark": false})),
+        ("/api/patcher/start", serde_json::json!({})),
         ("/api/consent", serde_json::json!({"accepted": false})),
         ("/api/consent", serde_json::json!({"accepted": "yes"})),
     ] {
@@ -154,7 +156,8 @@ fn consent_blocks_actions_before_acceptance() {
         super::routes::answer(&app, &req, &consent);
     }
     assert!(app.settings.lock().unwrap().look.dark);
-    assert_eq!(fs::read_to_string(marker).unwrap(), "outdated");
+    assert!(!app.job.lock().unwrap().running);
+    assert_eq!(fs::read_to_string(marker).unwrap(), "skinlabs-risk-v1");
     fs::remove_dir_all(dir).unwrap();
 }
 
