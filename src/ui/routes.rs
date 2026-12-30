@@ -5,7 +5,7 @@ use super::client;
 use super::containers::{check_catalog, spawn_catalog_refresh};
 use super::dialogs::{pick_game_folder, pick_mod_files};
 use super::http::{Request, Response};
-use super::jobs::{spawn_apply_job, spawn_restore_job, trigger_reconcile};
+use super::jobs::{spawn_apply_job, trigger_reconcile};
 use super::last_match::note_last_match;
 use super::library::{delete_mod, earlier_version, edit_mod, import_mod, replace_mod, turn_on, Imported};
 use super::messages::{Problem, LEAGUE_RUNS};
@@ -175,16 +175,7 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
         "/api/import-page" => with_body(|app, body| super::sources::from_page(app, text(body, "url"))),
         "/api/page-image" => with_body(|_, body| super::sources::picture(text(body, "url")).map_err(invalid)),
         "/api/import-folder" => super::sources::folder(app),
-        "/api/patcher/start" => client::refuse_when_stopped(app)
-            .and_then(|()| spawn_apply_job(app.clone()).map_err(not_now))
-            .map(|()| page_state(app)),
-        "/api/resume" => {
-            if !app.allow_game_writes {
-                return Some(Err(not_now("Aplicação desativada por segurança.")));
-            }
-            client::resume(app);
-            Ok(page_state(app))
-        }
+        "/api/patcher/start" => super::jobs::start_mods(app.clone(), true).map(|()| page_state(app)).map_err(not_now),
         "/api/offer" => with_body(|app, body| {
             let on = body.get("available").and_then(Value::as_bool).unwrap_or(false);
             client::offer(app, text(body, "id"), on).map(|()| page_state(app))
@@ -206,7 +197,9 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
             Ok(page_state(app))
         }
         "/api/check-update" => check_now(app).map_err(not_now).map(|()| page_state(app)),
-        "/api/patcher/stop" => spawn_restore_job(app.clone()).map(|()| page_state(app)).map_err(not_now),
+        "/api/patcher/stop" => {
+            super::jobs::restore_mods(app.clone(), Vec::new(), true).map(|()| page_state(app)).map_err(not_now)
+        }
         "/api/catalog/refresh" => with_body(refresh_catalog),
         "/api/settings" => with_body(settings),
         "/api/look" => with_body(|app, body| {

@@ -136,11 +136,23 @@ pub(super) fn trigger_reconcile(app: Arc<SharedApp>) {
 }
 
 pub(super) fn spawn_apply_job(app: Arc<SharedApp>) -> Result<()> {
+    start_mods(app, false)
+}
+
+pub(super) fn start_mods(app: Arc<SharedApp>, manual: bool) -> Result<()> {
     anyhow::ensure!(app.allow_game_writes, "Aplicação desativada por segurança.");
     if is_league_running() {
         bail!(LEAGUE_RUNS);
     }
-    *app.patcher_active.lock().unwrap() = true;
+    {
+        let job = app.job.lock().unwrap();
+        if manual {
+            anyhow::ensure!(!job.running, "Magnolia is still busy. Try again in a moment.");
+            super::client::resume(&app)?;
+        }
+        anyhow::ensure!(!super::client::stopped(&app), "Mods pausados.");
+        *app.patcher_active.lock().unwrap() = true;
+    }
     trigger_reconcile(app);
     Ok(())
 }
@@ -151,6 +163,10 @@ pub(super) fn spawn_restore_job(app: Arc<SharedApp>) -> Result<()> {
 
 /// [`spawn_restore_job`], with something to tell the user once the files are back.
 pub(super) fn spawn_restore_job_saying(app: Arc<SharedApp>, notices: Vec<String>) -> Result<()> {
+    restore_mods(app, notices, false)
+}
+
+pub(super) fn restore_mods(app: Arc<SharedApp>, notices: Vec<String>, manual: bool) -> Result<()> {
     if is_league_running() {
         bail!(LEAGUE_RUNS);
     }
@@ -159,6 +175,9 @@ pub(super) fn spawn_restore_job_saying(app: Arc<SharedApp>, notices: Vec<String>
         // Refused: the patcher stays on, as its mods stay in the game.
         if job.running {
             bail!("Magnolia is still busy. Try again in a moment.");
+        }
+        if manual {
+            super::client::pause(&app)?;
         }
         *app.patcher_active.lock().unwrap() = false;
         *app.sync_pending.lock().unwrap() = false;

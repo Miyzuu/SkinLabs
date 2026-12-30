@@ -208,11 +208,45 @@ fn archive(root: &Path, id: &str, info: &Value, photo: &[u8]) -> Result<()> {
     write_atomic(&root.join(format!("{id}.zip")), &zip.finish()?.into_inner())?;
     Ok(())
 }
+// Snapshot before the restore job removes the ownership records.
+fn ownership(dir: &Path, mods: &[AppliedModEntry]) -> String {
+    use std::collections::{BTreeMap, BTreeSet};
+    let Ok(Some(state)) = crate::apply::state::load_state(dir) else {
+        return "Sem registro de alterações disponível.".into();
+    };
+    let mut files = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut add = |target: &str, owner: &str| {
+        let file = target.rsplit(['/', '\\']).next().unwrap_or_default();
+        let key = crate::files::norm_path(owner);
+        let name = mods
+            .iter()
+            .find(|m| !key.is_empty() && crate::files::norm_path(&m.mod_path) == key)
+            .map(|m| clean(&m.mod_name))
+            .unwrap_or_else(|| "Mod não identificado".into());
+        files.entry(clean(file)).or_default().insert(name);
+    };
+    for slot in &state.patched_slots {
+        add(&slot.target_rel, &slot.owner_mod);
+    }
+    for wad in &state.replaced_wads {
+        add(&wad.target_rel, &wad.owner_mod);
+        for slot in &wad.piggyback {
+            add(&wad.target_rel, &slot.owner_mod);
+        }
+    }
+    files
+        .into_iter()
+        .map(|(file, names)| format!("{file} — {}", names.into_iter().collect::<Vec<_>>().join(", ")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn collect(
     app: &SharedApp,
     game: Option<&Path>,
     crash: bool,
     mods: Vec<AppliedModEntry>,
+    owners: String,
     exit: Option<u32>,
 ) -> Result<Value> {
     let root = app.state_dir.join("crashes");
@@ -281,7 +315,7 @@ fn collect(
         checks.join("\n")
     };
     let summary = format!(
-        "{title}\n{findings}\nDiagnóstico local na coleta (Global, UI, Audio)\n{local}\nInício do log: {} · Observado: {now} · Último registro: {duration}\nSaída: {} · Windows: {event}\nMods registrados ({})\n{details}",
+        "{title}\nArquivos alterados e mods registrados (não confirma a causa)\n{owners}\n{findings}\nDiagnóstico local na coleta (Global, UI, Audio)\n{local}\nInício do log: {} · Observado: {now} · Último registro: {duration}\nSaída: {} · Windows: {event}\nMods registrados ({})\n{details}",
         start.unwrap_or("n/d"),
         exit.map(|x| format!("0x{x:08X}")).unwrap_or("n/d".into()),
         mods.len()
@@ -307,6 +341,7 @@ fn collect(
 }
 pub(super) fn capture(app: &Arc<SharedApp>, file: PathBuf) {
     let mods = read_mods_in_game(&app.state_dir);
+    let owners = ownership(&app.state_dir, &mods);
     let exit = EXIT.lock().unwrap().take();
     let app = app.clone();
     std::thread::spawn(move || {
@@ -316,7 +351,7 @@ pub(super) fn capture(app: &Arc<SharedApp>, file: PathBuf) {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        if collect(&app, Some(&file), true, mods, exit).is_err() {
+        if collect(&app, Some(&file), true, mods, owners, exit).is_err() {
             log::warn("Falha ao gravar diagnóstico da partida.");
         }
     });
@@ -389,7 +424,9 @@ pub(super) fn handle(app: &Arc<SharedApp>, body: &Value) -> Result<Value> {
         ensure!(matches!(action, "save" | "github"), "Ação inválida");
         let game = PathBuf::from(app.settings.lock().unwrap().game_dir.clone());
         let file = game.parent().and_then(super::last_match::newest_game_log);
-        info = collect(app, file.as_deref(), false, read_mods_in_game(&app.state_dir), None)?;
+        let mods = read_mods_in_game(&app.state_dir);
+        let owners = ownership(&app.state_dir, &mods);
+        info = collect(app, file.as_deref(), false, mods, owners, None)?;
     } else {
         ensure!(safe_id(get("id")), "Relatório inválido");
         if info["id"] != get("id") {

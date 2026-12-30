@@ -435,7 +435,7 @@ function renderBanners() {
   }
   const client = state.client;
   if (client.stopped) {
-    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods parados.</strong> A pausa não confirma a restauração. Após um alerta do Vanguard, repare pelo Riot Client e não religue os mods.</span><div><button class="btn btn-outline btn-xs" data-resume>Religar mesmo assim</button></div></div>');
+    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods pausados.</strong> A pausa continua entre partidas e reinicializações até você clicar em Ligar mods. Após um alerta do Vanguard, repare o jogo pelo Riot Client e não religue os mods.</span></div>');
   }
   if (client.plugin_problem) {
     banners.push(`<div class="banner banner-warn"><span><strong>Sem botão na seleção de campeões.</strong> ${esc(client.plugin_problem)}</span></div>`);
@@ -681,7 +681,6 @@ function renderCard(m) {
 
 document.getElementById('banners').addEventListener('click', async (e) => {
   if (e.target.closest('[data-recheck]')) { diagnosticKey = ''; checkGameFiles(); }
-  if (e.target.closest('[data-resume]')) act('/api/resume');
   if (e.target.closest('[data-end-search]')) act('/api/end-search');
   if (e.target.closest('[data-swap]')) {
     const { id, found } = state.client.hunt;
@@ -983,7 +982,7 @@ async function openReport(auto) {
     profile('reportTitle').textContent = incident ? 'Partida interrompida' : 'Relatar bug';
     profile('reportPrompt').textContent = incident ? 'O jogo fechou de forma inesperada com mods aplicados. Quer relatar isso?' : 'Descreva o que aconteceu. O SkinLabs incluirá os eventos disponíveis desta sessão.';
     profile('reportDetails').hidden = !incident;
-    profile('reportDetails').open = false;
+    profile('reportDetails').open = !!incident;
     profile('reportSummary').textContent = info.summary || '';
     profile('reportPath').textContent = incident ? info.folder + '/' + incident + '.zip' : '';
     profile('reportFolder').hidden = !incident;
@@ -1135,6 +1134,7 @@ document.getElementById('disableConfirm').onclick = () => {
   if (!document.getElementById('disableAllBtn').disabled) act('/api/disable-all');
 };
 document.getElementById('patcherBtn').onclick = () => {
+  if (state?.client.stopped && !state.patcher_active && !confirm('Retomar os mods e a aplicação automática nas próximas seleções? Há risco de banimento. Se o Vanguard alertou sobre arquivos, mantenha a pausa.')) return;
   if (state) act(state.patcher_active ? '/api/patcher/stop' : '/api/patcher/start');
 };
 
@@ -1491,7 +1491,7 @@ const tutorialSteps = [
     'Selecione a capa da skin. Se houver um croma compatível, abra a roleta de cores abaixo da capa e clique na cor desejada. Aguarde a indicação de que a skin está pronta.',
     'Escolha com antecedência. As trocas param nos últimos segundos. Algumas customs exigem uma skin oficial que você já possui.'],
   ['Na partida', '#patcherBtn', 'Acompanhe a aplicação',
-    'Ligar mods aplica as escolhas habilitadas. Aplicados ao jogo mostra quantos mods estão ativos. Fora da partida, clique nesse botão para devolver os arquivos originais.',
+    'Ligar mods aplica as escolhas habilitadas. Aplicados ao jogo mostra quantos mods estão ativos. Fora da partida, clique nesse botão para restaurar os originais e pausar até clicar em Ligar mods.',
     'Deixe o SkinLabs aberto ou minimizado. Ao terminar a partida, ele restaura os arquivos automaticamente e mantém suas escolhas na biblioteca.'],
   ['Manutenção', '.card-gear', 'Ajuste um mod',
     'Na engrenagem do cartão, edite o nome, o tipo e a capa. Leia os avisos e use Consertar se houver incompatibilidade.',

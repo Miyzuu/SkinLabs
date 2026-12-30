@@ -33,7 +33,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Version of SkinLabs. The one of the package stays that of the engine: it is part of its caches.
-pub const VERSION: &str = "0.3.9";
+pub const VERSION: &str = "0.3.10";
 
 /// Paths the page of the League client may ask for.
 pub(super) const PREFIX: &str = "/client/";
@@ -450,14 +450,23 @@ pub(super) fn refuse_when_stopped(app: &SharedApp) -> Result<(), Refused> {
         return Err(not_now("Aplicação desativada por risco de banimento."));
     }
     if stopped(app) {
-        return Err(not_now("os mods estão parados desde a última partida: religue-os na janela do SkinLabs"));
+        return Err(not_now("mods pausados. Use Ligar mods no SkinLabs para retomar."));
     }
     Ok(())
 }
 
-/// The user has read why, and wants the mods back.
-pub(super) fn resume(app: &SharedApp) {
-    let _ = fs::remove_file(stopped_path(app));
+pub(super) fn pause(app: &SharedApp) -> Result<()> {
+    if !stopped_path(app).is_file() {
+        write_atomic(&stopped_path(app), b"Pausa manual").context("Não foi possível salvar a pausa")?;
+    }
+    Ok(())
+}
+
+pub(super) fn resume(app: &SharedApp) -> Result<()> {
+    match fs::remove_file(stopped_path(app)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result.context("Não foi possível remover a pausa"),
+    }
 }
 
 /// Take the mods out, and leave them out, when the game said that its files are corrupt. Nothing here tries

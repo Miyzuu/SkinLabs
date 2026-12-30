@@ -1010,6 +1010,31 @@ fn a_refused_stop_leaves_the_patcher_on() {
 }
 
 #[test]
+fn manual_pause_survives_selection_and_restart_until_explicit_start() {
+    let s = Applied::new("manual_pause");
+    let (app, dir) = app_with("manual_pause", &s);
+    restore_mods(app.clone(), Vec::new(), true).unwrap();
+    assert!(finished(&app).problems.is_empty());
+    assert!(stopped(&app));
+    s.assert_stock();
+    drop(app);
+    let (app, _) = app_with("manual_pause", &s);
+    *app.patcher_active.lock().unwrap() = false;
+    assert!(spawn_apply_job(app.clone()).is_err());
+    for _ in 0..2 {
+        super::client::answer(&app, &Request { method: "POST".into(), path: "/client/begin".into(), body: vec![] });
+        assert!(stopped(&app) && !app.job.lock().unwrap().running);
+        s.assert_stock();
+    }
+    start_mods(app.clone(), true).unwrap();
+    assert!(finished(&app).problems.is_empty() && !stopped(&app) && s.shown());
+    after_match(&app);
+    s.assert_stock();
+    assert!(!stopped(&app));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_new_champion_select_reapplies_saved_mods_without_a_skin_change() {
     let s = Applied::new("for_app_reapply");
     let (app, dir) = app_with("reapply", &s);
@@ -1340,7 +1365,7 @@ fn one_custom_skin_for_each_champion() {
     // Stopped after a match with corrupt files: only the user starts it again.
     fs::write(app.state_dir.join("stopped.txt"), "").unwrap();
     assert!(choose(Some("b")).0.is_err() && on() == ["m"]);
-    resume(&app);
+    resume(&app).unwrap();
     assert!(choose(Some("b")).0.is_ok() && on() == ["b", "m"]);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1609,6 +1634,7 @@ fn crash_reports_are_local_and_dismissible() -> anyhow::Result<()> {
             entry.read_to_string(&mut data)?;
             assert!(!data.contains("private") && !data.contains("10.2.3.4"));
             if entry.name() == "resumo.md" {
+                assert!(data.contains("Arquivos alterados") && data.contains(".wad.client — "));
                 assert!(data.contains("120s") && data.contains("SHA-256"));
             }
         }

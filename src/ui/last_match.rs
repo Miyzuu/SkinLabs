@@ -34,7 +34,7 @@ pub(super) fn note_last_match(app: &std::sync::Arc<SharedApp>) {
     let (ended, errors) = read_game_log(&String::from_utf8_lossy(&text));
     let end = if ended { "ended normally" } else { "did not end normally: a crash, or League was closed by force" };
     let line = format!("{start}, {mods} mod(s) in the game: {end}");
-    if ended {
+    if ended && !says_corrupt(&String::from_utf8_lossy(&text)) {
         log::info(line);
     } else {
         log::error(line);
@@ -51,7 +51,10 @@ pub(super) fn last_match_was_corrupt(app: &SharedApp) -> bool {
 }
 
 pub(super) fn says_corrupt(log: &str) -> bool {
-    log.contains("Installation is corrupt")
+    let lower = log.to_ascii_lowercase();
+    ["installation is corrupt", "your game files are corrupted", "integrity violation"]
+        .iter()
+        .any(|s| lower.contains(s))
 }
 
 /// `Logs\GameLogs\<time>\<time>_r3dlog.txt` of the last match, in the folder of League.
