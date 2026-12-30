@@ -1060,16 +1060,16 @@ button.card-gear { width: 32px; height: 32px; }
 #profileBtn { width: 36px; height: 36px; border: 1px solid #f2559c80; border-radius: 50%; background: linear-gradient(140deg,#f2559c48,#f2559c0d); color: var(--foreground); box-shadow: var(--edge); padding: 0; }
 #profileBtn svg { width: 19px; height: 19px; }
 #profileBtn:hover { border-color: var(--primary); }
-#profileMenu { app-region: no-drag; position: fixed; inset: 63px 138px auto auto; margin: 0; width: 268px; padding: 9px; color: var(--foreground); }
+#profileMenu { app-region: no-drag; position: fixed; inset: 63px 138px auto auto; margin: 0; width: min(314px, 85vw); padding: 9px; color: var(--foreground); }
 #profileMenu button { display: flex; gap: 12px; align-items: center; font: 500 13px Montserrat, sans-serif; width: 100%; padding: 12px; background: transparent; color: inherit; border: 0; border-radius: 15px; cursor: pointer; }
 #profileMenu button:hover { background: var(--accent); }
 #profileMenu button:disabled { opacity: .5; }
 #profileMenu svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 #profileMenu small { margin-left: auto; color: var(--primary); }
 #profileMenu button:last-child { color: var(--muted-foreground); }
-#accountOverlay [hidden] { display: none; }
-#accountOverlay .field { display: grid; gap: 10px; }
-#accountOverlay .hint { font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
+#paneProfile [hidden] { display: none; }
+#paneProfile .field { display: grid; gap: 10px; }
+#paneProfile .hint { font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
 #compactCategory, #filterGroup [hidden] { display: none; }
 #sourceUrl[aria-invalid] { border-color: var(--destructive); }
 #sourceError { overflow-wrap: anywhere; }
@@ -1093,8 +1093,8 @@ button.card-gear { width: 32px; height: 32px; }
   #risk { background: #1d1e22; }
 }
 
-#accountOverlay .input-row { flex-wrap: wrap; }
-#accountOverlay .field { min-width: 0; overflow-wrap: anywhere; }
+#paneProfile .input-row { flex-wrap: wrap; }
+#paneProfile .field { min-width: 0; overflow-wrap: anywhere; }
 #driveControls { display: grid; gap: 10px; min-width: 0; }
 #driveVersions { width: 100%; color-scheme: dark; }
 #cloudNotice:empty { display: none; }
@@ -1234,11 +1234,11 @@ button.card-gear { border-radius: 9px; }
 }
 .card:hover, .card:focus-within { z-index: 2; } /* its notes go over the card beside it */
 
-/* Settings: three tabs, what can be switched as one line each, Save always in sight. */
+/* Settings: four tabs, what can be switched as one line each, Save always in sight. */
 .settings { display: flex; flex-direction: column; width: min(33rem, calc(100% - 2rem)); max-width: none; max-height: calc(100% - 2rem); overflow: hidden; }
 .settings .modal-head h2 { font-size: 1.15rem; }
 .settings .modal-head .btn-icon { width: 34px; height: 34px; }
-#settingsTabs { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 18px; }
+#settingsTabs { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 18px; }
 #settingsTabs .filter-btn { min-height: 34px; font-size: 0.8rem; }
 .settings-body { flex: 1 1 19rem; min-height: 0; overflow-y: auto; margin-inline: -8px; padding: 2px 8px; }
 .settings-body section:not([hidden]) { animation: rise .24s cubic-bezier(.2, .8, .2, 1); }
@@ -1324,3 +1324,29 @@ body:has(.overlay.open, #risk[open]) :is(header, .page) { filter: blur(12px) sat
 #railManage { margin-top: 17px; padding-left: 13px; }
 #railManage::before { content: ""; position: absolute; inset: -9px 12px auto; border-top: 1px solid var(--border); }
 #railManage:hover svg { translate: 3px 0; }
+
+.identity { display: flex; align-items: center; gap: 11px; min-width: 0; font-size: 13px; }
+.identity > :last-child { min-width: 0; overflow-wrap: anywhere; }
+#profileIdentity { margin: 0 5px 5px; padding: 10px 6px 15px; border-bottom: 1px solid var(--border); }
+#profileEmail { display: block; margin-top: 4px; color: var(--muted-foreground); font-size: 12px; }
+.avatar { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; overflow: hidden; color: var(--foreground); background: #f2559c40; font-weight: 700; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+#profileBtn .avatar { width: 34px; height: 34px; }
+#profileBtn .avatar[hidden], #profileBtn .avatar:not([hidden]) + svg { display: none; }
+#paneProfile .field { gap: 6px; margin-bottom: 12px; }
+#paneProfile .hint { margin: 0; line-height: 1.4; font-size: 12px; }
+#settingsTabs .filter-btn { min-width: 0; padding-inline: 5px; }
+
+.report { width: min(580px, 94vw); max-width: none; max-height: 92vh; overflow-y: auto; display: grid; gap: 12px; font-size: 13px; }
+.report label:not(.btn), #scheduleControls { display: grid; gap: 7px; }
+.report-fields { display: grid; grid-template-columns: minmax(0,1fr) 105px; gap: 12px; }
+.report textarea { height: auto; resize: vertical; }
+.report .hint, #reportPath, .report pre { margin: 0; font-size: 12px; color: var(--muted-foreground); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.report pre { max-height: 120px; overflow: auto; }
+.report [hidden], #suspectNotice[hidden], #scheduleControls[hidden] { display: none; }
+.report .modal-actions { flex-wrap: wrap; margin-top: 0; }
+#reportImage { max-height: 135px; max-width: 100%; }
+#backupDays { flex: 1; }
+#suspectNotice { margin-block: 10px; }
+
+.settings-body:has(#paneProfile:not([hidden])) { flex-basis: 29rem; }

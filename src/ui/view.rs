@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 /// Same identity rule as `apply::state::remove_mod`: by path, by name only for legacy entries
 /// recorded without a path.
-fn active_entry_matches(a: &AppliedModEntry, m: &LibraryMod) -> bool {
+pub(super) fn active_entry_matches(a: &AppliedModEntry, m: &LibraryMod) -> bool {
     if a.mod_path.is_empty() {
         a.mod_name.eq_ignore_ascii_case(&m.name)
     } else {
@@ -126,6 +126,8 @@ pub(super) fn page_state(app: &SharedApp) -> Value {
         "active_count": active.len(),
         "patcher_active": *app.patcher_active.lock().unwrap(),
         "league_running": playing,
+        "report_pending": app.state_dir.join("crashes/pending.json").exists(),
+        "suspects": super::reports::suspects(app),
         "patch_notice": missing.map(|m| m.said(playing).to_string()).or_else(|| app.patch_notice.lock().unwrap().clone()),
         // A damaged record of the applied mods: shown instead of reading "nothing applied".
         "state_error": state_problem(&app.state_dir),

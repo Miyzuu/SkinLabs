@@ -18,6 +18,8 @@ jobs:
           grep -q "pub const VERSION: &str = \"${GITHUB_REF_NAME#v}\";" src/ui/client.rs
       - run: cargo test --locked
       - name: Build, without the folders of the machine in the exe
+        env:
+          SKINLABS_GOOGLE_DESKTOP: ${{ secrets.SKINLABS_GOOGLE_DESKTOP }}
         shell: pwsh
         run: |
           $env:CARGO_ENCODED_RUSTFLAGS = @(

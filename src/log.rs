@@ -83,7 +83,7 @@ fn replace_ignoring_case(text: &str, from: &str, to: &str) -> String {
 }
 
 /// The local time, `2026-12-23 13:30:05`.
-fn now() -> String {
+pub(crate) fn now() -> String {
     /// `SYSTEMTIME`: year, month, day of the week, day, hour, minute, second, milliseconds.
     #[repr(C)]
     struct SystemTime([u16; 8]);

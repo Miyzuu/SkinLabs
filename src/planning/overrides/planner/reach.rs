@@ -94,6 +94,31 @@ impl Planner<'_, '_> {
             .filter(|(_, f)| !f.is_relocated())
             .filter_map(|(j, f)| Some((chunk_of(f)?, j)))
             .collect();
+        // A HUD icon can be loaded both by a BIN and by a fixed path. Keep the relocated
+        // version if the original slot is shared, unavailable or cannot fit the icon.
+        let mut hud = Vec::new();
+        for (t, f) in files.iter().enumerate() {
+            if !live[t]
+                || !f.is_resizable()
+                || !(named.fixed.contains_key(&t) || named.kept_bins.contains_key(&t))
+                || !f.path.as_deref().is_some_and(|p| norm_path(p).contains("/hud/icons2d/"))
+                || f.aliases.len() > 1
+                || one_chunk.contains(&f.key())
+                || named.refusals.contains_key(&t)
+            {
+                continue;
+            }
+            let Some(entry) = f.stock_entry.filter(writable) else { continue };
+            if written.contains_key(&chunk_of(f).unwrap()) {
+                continue;
+            }
+            self.plan.quality_matters = true;
+            if !self.env.lossless {
+                if let Some((bytes, level)) = resize_in_place_deep(self.env.index, &f.wad_rel, &entry, &f.data) {
+                    hud.push((t, entry, bytes, level));
+                }
+            }
+        }
         let by_key: HashMap<FileKey, usize> = files.iter().enumerate().map(|(j, f)| (f.key(), j)).collect();
 
         // Per chunk: the files that could go there, by name.
@@ -148,7 +173,17 @@ impl Planner<'_, '_> {
             })
             .collect();
 
-        let mut rescued = 0usize;
+        let mut rescued = hud.len();
+        for (t, entry, bytes, level) in hud {
+            let f = &mut self.plan.files[t];
+            f.kind = PayloadKind::detect(&bytes);
+            f.content = xxh3_64(&bytes);
+            f.data = Cow::Owned(bytes);
+            f.placement = Placement::InPlace { entry, level };
+            f.referrers.clear();
+            named.fixed.remove(&t);
+            named.kept_bins.remove(&t);
+        }
         for (mut chunk, fit) in chunks.into_iter().zip(fitted) {
             let Some((k, bytes, level)) = fit else { continue };
             let Rescue { t, entry, twin } = chunk.remove(k);
@@ -170,9 +205,7 @@ impl Planner<'_, '_> {
             rescued += 1;
         }
         if rescued > 0 {
-            self.plan.warnings.push(format!(
-                "{rescued} texture(s) referenced only by non-BIN files (such as compiled Lua scripts) were re-encoded to fit their stock slot in place"
-            ));
+            self.plan.warnings.push(format!("{rescued} texture(s) were re-encoded to fit their stock slot in place"));
         }
 
         for &t in &as_they_are {

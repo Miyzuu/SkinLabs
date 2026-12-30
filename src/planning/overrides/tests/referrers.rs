@@ -727,6 +727,34 @@ fn dxt1_dds_64(seed: u32, period: usize) -> Vec<u8> {
     d
 }
 
+#[test]
+fn hud_icon_used_by_both_bin_and_script_respects_quality() {
+    let root = tmp_root("mixed_hud");
+    let icon = "assets/characters/zed/hud/icons2d/zed_buff.dds";
+    fake_install(
+        &root,
+        &[(
+            "DATA/FINAL/Champions/Zed.wad.client",
+            vec![
+                (icon, 3, dxt1_dds_64(1, 96)),
+                ("data/buffs/zed.luaobj", 3, lua_with(&[icon])),
+                ("data/a/ref.bin", 3, bin_with_refs(&[icon], true)),
+            ],
+        )],
+    );
+    let gi = GameIndex::build(&root).unwrap();
+    let env = env_of(&gi);
+    let big = detailed_dxt5_dds_64(11);
+    let inputs = [input("zed.wad.client", icon, &big)];
+    let p = plan(&inputs, &env).unwrap();
+    assert!(matches!(placement_of(&p, "zed_buff.dds"), Placement::InPlace { .. }), "{:?}", p.warnings);
+    assert!(!p.warnings.iter().any(|w| w.contains("not BINs")));
+    let p = plan(&inputs, &env.with_lossless(true)).unwrap();
+    assert!(matches!(placement_of(&p, "zed_buff.dds"), Placement::Relocated { .. }));
+    assert!(p.warnings.iter().any(|w| w.contains("not BINs")));
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// Build a valid 64x64 DXT1 TEX (no mips) from the same block pattern.
 fn dxt1_tex_64(seed: u32, period: usize) -> Vec<u8> {
     let dds = dxt1_dds_64(seed, period);

@@ -26,6 +26,7 @@ mod notes;
 mod pengu;
 mod preview;
 mod repair;
+mod reports;
 mod routes;
 mod settings;
 mod sources;

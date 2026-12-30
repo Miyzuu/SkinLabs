@@ -13,7 +13,7 @@ pub(crate) fn league_client() -> Option<u32> {
 
 /// The process of a program whose file is named `exe`, if one runs. Asks Windows itself: while it shuts down,
 /// no program that could tell can be started any more.
-fn process(exe: &str) -> Option<u32> {
+pub(crate) fn process(exe: &str) -> Option<u32> {
     /// `PROCESSENTRY32W`
     #[repr(C)]
     struct Process {

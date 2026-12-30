@@ -172,6 +172,47 @@ fn custom_cover_is_validated_and_saved() {
 }
 
 #[test]
+#[ignore = "interactive Google login and real Drive upload of a test fixture"]
+fn drive_live_fixture() -> anyhow::Result<()> {
+    use super::cloud::handle;
+    use serde_json::json;
+    let email = std::env::var("SKINLABS_TEST_ACCOUNT")?;
+    let (src, dir) = test_app("drive_send");
+    let (dst, target) = test_app("drive_receive");
+    let src = Arc::new(src);
+    let dst = Arc::new(dst);
+    let sample = PathBuf::from(std::env::var_os("SKINLABS_SAMPLE").unwrap());
+    let Imported::New(item) = import_mod(&src, &sample)? else { panic!() };
+    edit_mod(&src, &json!({"id":item.id,"name":"Teste SkinLabs","cover":vec![128u8;240*240*4]}))?;
+    change_look(&src, &json!({"skin_list":true}));
+    let config = dir.join("google-desktop.json");
+    fs::copy(PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join("SkinLabs/google-desktop.json"), &config)?;
+    let user = handle(&src, &json!({"action":"google"}));
+    fs::remove_file(config)?;
+    anyhow::ensure!(user?["email"] == email, "Wrong account");
+    println!("Account verified");
+    let before = handle(&src, &json!({"action":"list"}))?;
+    handle(&src, &json!({"action":"push","email":email}))?;
+    println!("Upload verified");
+    let after = handle(&src, &json!({"action":"list"}))?;
+    let added: Vec<_> = after["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| !before["files"].as_array().unwrap().iter().any(|b| a["id"] == b["id"]))
+        .collect();
+    assert_eq!(added.len(), 1);
+    handle(&dst, &json!({"action":"pull","email":email,"id":added[0]["id"]}))?;
+    let saved = dst.mods.lock().unwrap()[0].clone();
+    assert_eq!(fs::read(&saved.mod_path)?, fs::read(sample)?);
+    assert!(dst.settings.lock().unwrap().look.skin_list);
+    assert_eq!(super::preview::thumbnail(&dst, &saved.id), super::preview::thumbnail(&src, &item.id));
+    fs::remove_dir_all(dir)?;
+    fs::remove_dir_all(target)?;
+    Ok(())
+}
+
+#[test]
 #[ignore = "uses a local sample and Microsoft Defender"]
 fn cloud_roundtrip_keeps_covers_and_preferences_private() {
     let (source, dir) = test_app("cloud-source");
@@ -1067,8 +1108,12 @@ fn closing_says_when_the_patcher_could_not_stop() {
     }
     assert_eq!(stop(&app, || true), Stopped::Failed);
     assert!(!app.job.lock().unwrap().problems.is_empty() && has_to_stop(&app));
+    // At the next launch the same lock goes away while recovery is in progress.
+    assert!(stop_what_was_left(&app));
+    thread::sleep(std::time::Duration::from_millis(250));
     drop(wads);
-    assert_eq!(stop(&app, || true), Stopped::Yes);
+    let recovered = finished(&app);
+    assert!(recovered.problems.is_empty() && recovered.notices.len() == 1, "{recovered:?}");
     s.assert_stock();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1521,4 +1566,51 @@ fn recolours_are_chromas() {
     let of = |i: usize| (shown[i]["chroma"].as_bool().unwrap(), shown[i]["parent"].as_str().map(str::to_string));
     assert_eq!([of(0), of(1), of(2)], [(false, None), (true, Some("Pumpkin".into())), (true, None)]);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn crash_reports_are_local_and_dismissible() -> anyhow::Result<()> {
+    use serde_json::json;
+    use std::io::Read;
+    let s = Applied::new("crash_report");
+    let (app, dir) = app_with("report", &s);
+    let base = dir.join("Logs/GameLogs");
+    app.settings.lock().unwrap().game_dir = dir.join("Game").to_string_lossy().into_owned();
+    fs::write(crate::log::path(&app.state_dir), "2026-12-29 10:00:00 info  League 16.24 (pt_BR) in private\n")?;
+    for n in 1..=2 {
+        let id = format!("2026-12-29T10-00-0{n}");
+        let folder = base.join(&id);
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join(format!("{id}_r3dlog.txt")), "120.0 | ERROR | token=private 10.2.3.4\n")?;
+        fs::write(folder.join(format!("{id}_netlog.txt")), "timeout private")?;
+        super::last_match::note_last_match(&app);
+        let root = app.state_dir.join("crashes");
+        for _ in 0..250 {
+            if root.join("pending.json").exists() {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let pending = super::reports::handle(&app, &json!({"action":"pending"}))?;
+        assert_eq!(pending["id"], id);
+        assert_eq!(super::reports::suspects(&app).len(), n - 1);
+        let action = if n == 1 { "save" } else { "dismiss" };
+        super::reports::handle(&app, &json!({"action":action,"id":id,"activity":"Q","error":"token=private"}))?;
+        assert!(!root.join("pending.json").exists());
+        let mut zip = zip::ZipArchive::new(fs::File::open(root.join(format!("{id}.zip")))?)?;
+        assert_eq!(zip.len(), 6);
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i)?;
+            let mut data = String::new();
+            entry.read_to_string(&mut data)?;
+            assert!(!data.contains("private") && !data.contains("10.2.3.4"));
+            if entry.name() == "resumo.md" {
+                assert!(data.contains("120s") && data.contains("SHA-256"));
+            }
+        }
+    }
+    let manual = super::reports::handle(&app, &json!({"action":"save","activity":"Loja"}))?;
+    assert!(Path::new(manual["path"].as_str().unwrap()).exists());
+    fs::remove_dir_all(dir)?;
+    Ok(())
 }

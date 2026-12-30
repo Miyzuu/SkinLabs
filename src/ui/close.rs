@@ -12,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 /// How often the files are tried to be put back: League lets go of them a moment after a match.
-const TRIES: usize = 3;
+pub(super) const TRIES: usize = 3;
 
 /// What became of the patcher that was to stop before the app closes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,8 +27,13 @@ pub enum Stopped {
 
 /// Whether the patcher has to stop before the app closes.
 pub(super) fn has_to_stop(app: &SharedApp) -> bool {
-    app.settings.lock().unwrap().stop_on_close
-        && (*app.patcher_active.lock().unwrap() || !read_active_mods(&app.state_dir).is_empty())
+    if !app.settings.lock().unwrap().stop_on_close {
+        return false;
+    }
+    if app.job.lock().unwrap().running {
+        return true;
+    }
+    *app.patcher_active.lock().unwrap() || !read_active_mods(&app.state_dir).is_empty()
 }
 
 /// Stop the patcher, after the job under way and the match being played, for as long as `wait` says to go
@@ -69,7 +74,7 @@ pub(super) fn stop_what_was_left(app: &Arc<SharedApp>) -> bool {
     if !has_to_stop(app) || is_league_running() {
         return false;
     }
-    log::warn("Magnolia was not closed as usual: the mods are still in the game");
+    log::info("Recovering game files left by the previous session");
     let said = "Your mods were still in the game from last time, so the original files were put back. Click Start Patcher to use them again.";
     spawn_restore_job_saying(app.clone(), vec![said.to_string()]).is_ok()
 }

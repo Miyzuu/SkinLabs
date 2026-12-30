@@ -38,14 +38,18 @@
           <span class="label">Adicionar skin</span>
         </button>
         <button id="profileBtn" class="btn" popovertarget="profileMenu" aria-label="Menu do perfil" title="Perfil e configurações">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+          <span class="avatar" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
         </button>
         <div id="profileMenu" popover>
-          <button id="accountBtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Perfil</button>
-          <button id="settingsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Configurações</button>
+          <div class="identity" id="profileIdentity">
+            <span class="avatar"></span>
+            <div><strong id="profileState">Perfil local</strong><span id="profileEmail">Google desconectado</span></div>
+          </div>
           <button id="mendAllBtn"><svg viewBox="0 0 24 24"><path d="M14 6a5 5 0 0 0-6 6L2 18l4 4 6-6a6 6 0 0 0 8-7l-4 4-4-4 4-4Z"/></svg>Reparar mods</button>
           <button id="tutorialBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></svg>Refazer tutorial</button>
           <button id="disableAllBtn" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg>Desabilitar biblioteca inteira</button>
+          <button id="reportBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v18M5 4h14l-3 5 3 5H5"/></svg>Relatar bug</button>
+          <button id="settingsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Configurações</button>
           <button data-window="quit"><svg viewBox="0 0 24 24"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>Sair do SkinLabs</button>
         </div>
       </div>
@@ -88,7 +92,7 @@
       </div>
     </div>
 
-    <div id="banners"></div>
+    <p class="banner banner-warn" id="suspectNotice" hidden></p><div id="banners"></div>
     <div id="messages"></div>
     <div class="filters">
       <div id="statusFilters" class="filter-group" aria-label="Estado dos mods">
@@ -175,35 +179,26 @@
     </div>
   </div>
 
-  <div id="accountOverlay" class="overlay">
-    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="accountTitle" tabindex="-1">
-      <div class="modal-head"><h2 id="accountTitle">Perfil</h2></div>
-      <div class="field">
-        <strong id="accountName">Perfil local</strong>
-        <p class="hint" id="accountStatus">Seu acervo fica neste computador. O backup é opcional.</p>
-        <div class="input-row">
-          <button id="googleLogin" class="btn btn-outline">Entrar com Google</button>
-          <button id="twitchLogin" class="btn btn-outline">Entrar com Twitch</button>
-        </div>
+  <div id="reportOverlay" class="overlay">
+    <section class="modal report" role="dialog" aria-modal="true" aria-labelledby="reportTitle" tabindex="-1">
+      <div class="modal-head"><h2 id="reportTitle">Relatar bug</h2></div>
+      <p id="reportPrompt"></p>
+      <details id="reportDetails"><summary>Resumo da partida</summary><pre id="reportSummary"></pre></details>
+      <div class="report-fields">
+        <label>O que você estava fazendo?<input class="input" id="reportActivity" maxlength="300" placeholder="Ex. usei o Q da Briar"></label>
+        <label>Minuto<input class="input" id="reportMinute" maxlength="12" placeholder="02:30"></label>
       </div>
-      <div class="field">
-        <strong>Backup no Google Drive</strong>
-        <p class="hint">Cada envio cria uma cópia de mods, capas e preferências visuais. As anteriores continuam no seu Drive. Até 510 MB por cópia.</p>
-        <div id="driveControls" hidden>
-          <label for="driveVersions">Cópias recentes</label>
-          <select id="driveVersions" class="input"></select>
-          <div class="input-row">
-            <button id="pushCloud" class="btn btn-primary">Criar backup</button>
-            <button id="pullCloud" class="btn btn-outline" disabled>Restaurar</button>
-          </div>
-        </div>
-        <button id="accountFolder" class="btn btn-ghost" hidden>Abrir pasta de configuração</button>
-      </div>
-      <p id="cloudNotice" role="status" class="hint"></p>
-      <div class="modal-actions">
-        <button id="unlinkAccount" class="btn btn-ghost" hidden>Sair da conta</button>
-        <button class="btn btn-primary" data-close>Voltar</button>
-      </div>
+      <label>Mensagem de erro<textarea class="input" rows="3" id="reportError" maxlength="1200" placeholder="Digite o erro ou cole uma captura aqui"></textarea></label>
+      <div class="input-row"><label class="btn btn-outline" for="reportFile">Adicionar imagem</label>
+        <input type="file" id="reportFile" accept="image/jpeg,image/png,image/webp" hidden>
+        <button id="reportRemove" class="btn btn-ghost" hidden>Remover imagem</button></div>
+      <img id="reportImage" alt="Prévia do anexo" hidden>
+      <p class="hint">A issue é pública. Remova dados pessoais do texto e da imagem. O ZIP fica neste PC. Revise o rascunho no GitHub e anexe o ZIP manualmente.</p>
+      <div id="reportPath" role="status"></div>
+      <button id="reportFolder" class="btn btn-ghost" hidden>Abrir pasta do relatório</button>
+      <div class="modal-actions"><button id="reportLater" class="btn btn-ghost">Agora não</button>
+        <button id="reportSave" class="btn btn-outline">Salvar relatório</button>
+        <button id="reportGit" class="btn btn-primary">Relatar no GitHub</button></div>
     </section>
   </div>
   <div id="importOverlay" class="overlay">
@@ -336,6 +331,7 @@
         <button class="filter-btn active" role="tab" id="tabGame" aria-controls="paneGame" aria-selected="true">Jogo</button>
         <button class="filter-btn" role="tab" id="tabApp" aria-controls="paneApp" aria-selected="false" tabindex="-1">Aplicativo</button>
         <button class="filter-btn" role="tab" id="tabMore" aria-controls="paneMore" aria-selected="false" tabindex="-1">Avançado</button>
+        <button class="filter-btn" role="tab" id="tabProfile" aria-controls="paneProfile" aria-selected="false" tabindex="-1">Perfil</button>
       </div>
       <div class="settings-body">
         <section id="paneGame" role="tabpanel" aria-labelledby="tabGame">
@@ -369,6 +365,39 @@
           <div class="setting"><span><b>Espaço para mods grandes</b><small>Arquivos antigos do jogo que dão espaço aos mods. <span id="catalogNote"></span></small></span><button id="catalogRefresh" class="btn btn-outline">Conferir de novo</button></div>
           <label class="setting"><span><b>Procurar também em patches novos</b><small>Vale para “Conferir de novo”. Baixa cerca de 20 MB por patch da Riot.</small></span><input id="catalogDeep" type="checkbox" class="toggle" /></label>
           <div class="setting"><span><b>Registro</b><small>O que o SkinLabs fez, o que deu errado e como a última partida terminou.</small></span><button id="openLog" class="btn btn-outline">Mostrar arquivo</button></div>
+        </section>
+        <section id="paneProfile" role="tabpanel" aria-labelledby="tabProfile" hidden>
+          <div class="field">
+            <div class="identity"><span class="avatar"></span><strong id="accountName">Perfil local</strong></div>
+            <p class="hint" id="accountStatus">Seu acervo fica neste computador. O backup é opcional.</p>
+            <div class="input-row">
+              <button id="googleLogin" class="btn btn-outline">Entrar com Google</button>
+              <button id="unlinkAccount" class="btn btn-ghost" hidden>Sair da conta</button>
+            </div>
+          </div>
+          <div class="field">
+            <strong>Backup no Google Drive</strong>
+            <p id="driveUnavailable" class="hint" hidden>O login com Google está indisponível nesta versão. Sua biblioteca continua neste computador.</p>
+            <p class="hint">Cada envio cria uma cópia de mods, capas e preferências visuais. As anteriores continuam no seu Drive. Até 510 MB por cópia.</p>
+            <div id="scheduleControls" hidden>
+              <label for="backupDays">Backup automático</label>
+              <div class="input-row">
+                <select class="input" id="backupDays"><option value="0">Desativado</option><option value="1">Diário</option><option value="7">Semanal</option><option value="30">A cada 30 dias</option></select>
+                <button id="applySchedule" class="btn btn-outline">Aplicar frequência</button>
+              </div>
+              <p id="backupStatus" class="hint"></p>
+            </div>
+            <div id="driveControls" hidden>
+              <label for="driveVersions">Cópias recentes</label>
+              <select id="driveVersions" class="input"></select>
+              <div class="input-row">
+                <button id="pushCloud" class="btn btn-primary">Criar backup</button>
+                <button id="pullCloud" class="btn btn-outline" disabled>Importar do backup</button>
+              </div>
+            </div>
+            <button id="accountFolder" class="btn btn-ghost" hidden>Abrir pasta de configuração</button>
+          </div>
+          <p id="cloudNotice" role="status" class="hint"></p>
         </section>
       </div>
       <p id="settingsError" class="error" role="alert"></p>

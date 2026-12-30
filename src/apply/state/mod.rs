@@ -42,7 +42,7 @@ pub use directives::{ApplyDirectives, ModDirectives, PartDirectives};
 use index::other_game_dir;
 pub use index::stock_index;
 pub(crate) use index::{applied_to_other_game_dir, pristine_index};
-pub(crate) use league::{is_league_running, league_client};
+pub(crate) use league::{is_league_running, league_client, process as process_id};
 pub use part::PartRequirements;
 pub(crate) use part::{
     container_warnings, container_writes, view_tocs, ContainerPayload, PartPlanner, PlannedPart, PreparedPart,

@@ -164,7 +164,20 @@ pub(super) fn spawn_restore_job_saying(app: Arc<SharedApp>, notices: Vec<String>
     run_job(app, move |app| {
         note_last_match(app);
         let files = app.files_alone();
-        let restored = restore_all(&app.state_dir);
+        // Automated recovery runs once. Manual and match-end callers manage their own retries.
+        let mut restored = restore_all(&app.state_dir);
+        if !notices.is_empty() {
+            for _ in 1..super::close::TRIES {
+                if restored.is_ok() {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_secs(1));
+                if is_league_running() {
+                    break;
+                }
+                restored = restore_all(&app.state_dir);
+            }
+        }
         drop(files);
         match restored {
             Ok(warnings) => {

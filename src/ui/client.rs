@@ -33,7 +33,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Version of SkinLabs. The one of the package stays that of the engine: it is part of its caches.
-pub const VERSION: &str = "0.3.6";
+pub const VERSION: &str = "0.3.7";
 
 /// Paths the page of the League client may ask for.
 pub(super) const PREFIX: &str = "/client/";
@@ -488,6 +488,7 @@ pub(super) fn after_match(app: &Arc<SharedApp>) {
 /// Look at how each match with mods ended, for as long as the app runs.
 fn watch_matches(app: &Arc<SharedApp>, url: &str) {
     let mut playing = is_league_running();
+    let mut observed = super::reports::game_process();
     loop {
         thread::sleep(Duration::from_secs(2));
         // Pengu Loader may be activated while the app is open.
@@ -495,7 +496,11 @@ fn watch_matches(app: &Arc<SharedApp>, url: &str) {
             try_plugin(app, url);
         }
         let now = is_league_running();
+        if now && !playing {
+            observed = super::reports::game_process();
+        }
         if playing && !now {
+            super::reports::record_exit(observed.take());
             // The log is complete a moment after the game is gone.
             thread::sleep(Duration::from_secs(2));
             after_match(app);

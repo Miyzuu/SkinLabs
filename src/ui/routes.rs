@@ -71,6 +71,7 @@ impl Consent {
     fn activate(&self, app: &Arc<SharedApp>) {
         self.started.call_once(|| {
             client::start(app, &self.url);
+            super::cloud::watch_backups(app);
             if !self.recovering && !client::stopped(app) && !*app.patcher_active.lock().unwrap() {
                 if super::last_match::last_match_was_corrupt(app) {
                     log::warn("Automatic start skipped after a corrupt match.");
@@ -140,6 +141,7 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
         serde_json::from_slice(body).map_err(|_| invalid("invalid json")).and_then(|v| act(app, &v))
     };
     Some(match path {
+        "/api/report" => with_body(|app, body| super::reports::handle(app, body).map_err(invalid)),
         "/api/cloud" => with_body(|app, body| super::cloud::handle(app, body).map_err(invalid)),
         "/api/toggle" => with_body(toggle),
         "/api/disable-all" => disable_all(app),

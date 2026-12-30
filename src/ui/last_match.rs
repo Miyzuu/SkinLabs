@@ -15,7 +15,7 @@ const ALWAYS_THERE: &str = "BuffHashMap::HashToName";
 const MAX_ERRORS: usize = 5;
 
 /// Write how the last match with the mods that are in the game went into the log, once.
-pub(super) fn note_last_match(app: &SharedApp) {
+pub(super) fn note_last_match(app: &std::sync::Arc<SharedApp>) {
     let Ok(Some(state)) = load_state(&app.state_dir) else { return };
     let mods = read_mods_in_game(&app.state_dir).len();
     let league = PathBuf::from(&app.settings.lock().unwrap().game_dir);
@@ -38,6 +38,7 @@ pub(super) fn note_last_match(app: &SharedApp) {
         log::info(line);
     } else {
         log::error(line);
+        super::reports::capture(app, file);
     }
     errors.iter().for_each(|e| log::warn(format!("League said: {e}")));
 }
@@ -54,7 +55,7 @@ pub(super) fn says_corrupt(log: &str) -> bool {
 }
 
 /// `Logs\GameLogs\<time>\<time>_r3dlog.txt` of the last match, in the folder of League.
-fn newest_game_log(league: &Path) -> Option<PathBuf> {
+pub(super) fn newest_game_log(league: &Path) -> Option<PathBuf> {
     let folders = fs::read_dir(league.join("Logs").join("GameLogs")).ok()?.flatten();
     let newest = folders.filter(|f| f.path().is_dir()).max_by_key(|f| f.file_name())?;
     let mut files = fs::read_dir(newest.path()).ok()?.flatten().map(|f| f.path());

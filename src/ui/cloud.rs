@@ -1,4 +1,4 @@
-//! Optional versioned backups in the user's Drive. Credentials stay in process memory.
+//! Optional versioned backups in the user's Drive. Only a Windows-protected refresh token persists.
 use super::{
     library::{import_mod, Imported},
     settings::Look,
@@ -27,21 +27,32 @@ const SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 struct Google {
     access: String,
     email: String,
+    photo: Option<String>,
     expires: Instant,
 }
-struct Device {
-    code: String,
-    next: Instant,
-    expires: Instant,
-    interval: Duration,
+static SESSION: Mutex<Option<Google>> = Mutex::new(None);
+const LOGIN: &str = "drive-login.dpapi";
+
+fn protect(data: &[u8], encrypt: bool) -> Result<Vec<u8>> {
+    use windows::Win32::{
+        Foundation::{LocalFree, HLOCAL},
+        Security::Cryptography::*,
+    };
+    ensure!(!data.is_empty() && data.len() <= 16384, "Sessão Google inválida.");
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr().cast_mut() };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    // SAFETY: DPAPI reads input during this call. Copy its result before releasing it with LocalFree.
+    unsafe {
+        if encrypt {
+            CryptProtectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut output)?;
+        } else {
+            CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut output)?;
+        }
+        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        let _ = LocalFree(HLOCAL(output.pbData.cast()));
+        Ok(bytes)
+    }
 }
-#[derive(Default)]
-struct Session {
-    google: Option<Google>,
-    twitch: Option<String>,
-    device: Option<Device>,
-}
-static SESSION: Mutex<Session> = Mutex::new(Session { google: None, twitch: None, device: None });
 
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
@@ -225,14 +236,27 @@ fn callback(line: &str, state: &str) -> Option<String> {
     }
     Some(param("code").unwrap_or_default())
 }
+fn desktop_client(cfg: &Value) -> Result<(&str, &str)> {
+    let id = field(&cfg["installed"], "client_id")?;
+    let secret = field(&cfg["installed"], "client_secret")?;
+    ensure!(id.ends_with(".apps.googleusercontent.com") && !secret.trim().is_empty(), "Cliente Desktop inválido.");
+    Ok((id, secret))
+}
+
+fn google_config(dir: &Path) -> Result<Value> {
+    let cfg: Value = if let Some(config) = option_env!("SKINLABS_GOOGLE_DESKTOP").filter(|s| !s.is_empty()) {
+        serde_json::from_str(config)?
+    } else {
+        serde_json::from_reader(File::open(dir.join("google-desktop.json"))?.take(65536))?
+    };
+    desktop_client(&cfg)?;
+    Ok(cfg)
+}
+
 fn google(app: &SharedApp) -> Result<Google> {
     use std::io::BufRead;
-    let file = File::open(app.state_dir.join("google-desktop.json")).context(
-        "Coloque google-desktop.json na pasta de dados do SkinLabs. Use um cliente OAuth Desktop com Drive API ativa.",
-    )?;
-    let cfg: Value = serde_json::from_reader(file.take(65536))?;
-    let id = field(&cfg["installed"], "client_id").context("Use um cliente Google do tipo Desktop.")?;
-    let secret = field(&cfg["installed"], "client_secret")?;
+    let cfg = google_config(&app.state_dir).context("Login do Google indisponível nesta versão.")?;
+    let (id, secret) = desktop_client(&cfg)?;
     let server = std::net::TcpListener::bind("127.0.0.1:0")?;
     server.set_nonblocking(true)?;
     let redirect = format!("http://{}/", server.local_addr()?);
@@ -248,9 +272,10 @@ fn google(app: &SharedApp) -> Result<Google> {
         ("state", &state),
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
-        ("prompt", "select_account"),
+        ("access_type", "offline"),
+        ("prompt", "select_account consent"),
     ]);
-    super::routes::explore("", Path::new(auth.as_str()));
+    open_url(&auth)?;
     let start = Instant::now();
     let code = loop {
         ensure!(start.elapsed().as_secs() < 180, "Login expirado.");
@@ -263,6 +288,7 @@ fn google(app: &SharedApp) -> Result<Google> {
             Err(e) => return Err(e.into()),
         };
         socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+        socket.set_nonblocking(false)?;
         let mut line = String::new();
         if std::io::BufReader::new(Read::by_ref(&mut socket).take(8192)).read_line(&mut line).is_err() {
             continue;
@@ -271,6 +297,9 @@ fn google(app: &SharedApp) -> Result<Google> {
             let _=socket.write_all(b"HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nVolte ao SkinLabs para conferir o login. Pode fechar esta aba.");
             ensure!(!code.is_empty(), "Login cancelado.");
             break code;
+        }
+        if line.starts_with("GET /?") {
+            let _ = socket.write_all(b"HTTP/1.1 400 Bad Request\r\nCache-Control: no-store\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nLogin nao confirmado. Volte ao SkinLabs e tente novamente.");
         }
     };
     let token = read(agent().post("https://oauth2.googleapis.com/token").send_form(&[
@@ -281,63 +310,44 @@ fn google(app: &SharedApp) -> Result<Google> {
         ("redirect_uri", &redirect),
         ("code_verifier", &verifier),
     ]))?;
-    let access = field(&token, "access_token")?.to_owned();
-    let user = read(drive("GET", &format!("{DRIVE}/about"), &access).query("fields", "user(emailAddress)").call())?;
+    let user = google_user(&token)?;
+    let refresh = field(&token, "refresh_token").context("Autorize o acesso para manter a conta conectada.")?;
+    crate::files::write_atomic(&app.state_dir.join(LOGIN), &protect(refresh.as_bytes(), true)?)?;
+    Ok(user)
+}
+
+fn resume_google(dir: &Path) -> Result<Google> {
+    let cfg = google_config(dir)?;
+    let (id, secret) = desktop_client(&cfg)?;
+    let refresh = String::from_utf8(protect(&fs::read(dir.join(LOGIN))?, false)?)?;
+    let token = read(agent().post("https://oauth2.googleapis.com/token").send_form(&[
+        ("client_id", id),
+        ("client_secret", secret),
+        ("grant_type", "refresh_token"),
+        ("refresh_token", &refresh),
+    ]))?;
+    google_user(&token)
+}
+
+fn google_user(token: &Value) -> Result<Google> {
+    let access = field(token, "access_token")?.to_owned();
+    let user =
+        read(drive("GET", &format!("{DRIVE}/about"), &access).query("fields", "user(emailAddress,photoLink)").call())?;
+    let photo = user["user"]["photoLink"]
+        .as_str()
+        .filter(|s| {
+            Url::parse(s).is_ok_and(|u| {
+                u.scheme() == "https" && u.host_str().is_some_and(|host| host.ends_with(".googleusercontent.com"))
+            })
+        })
+        .map(str::to_owned);
     Ok(Google {
+        photo,
         email: field(&user["user"], "emailAddress")?.to_owned(),
         access,
-        expires: Instant::now() + Duration::from_secs(token["expires_in"].as_u64().unwrap_or(3600).min(3600)),
+        expires: Instant::now()
+            + Duration::from_secs(token["expires_in"].as_u64().unwrap_or(3600).min(3600).saturating_sub(45)),
     })
-}
-fn twitch(app: &SharedApp, session: &mut Session, start: bool) -> Result<Value> {
-    let id = fs::read_to_string(app.state_dir.join("twitch-client-id.txt"))
-        .context("Guarde o ID público do aplicativo Twitch em twitch-client-id.txt na pasta de dados do SkinLabs.")?;
-    let id = id.trim();
-    ensure!(!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()), "ID Twitch inválido.");
-    if start {
-        let v =
-            read(agent().post("https://id.twitch.tv/oauth2/device").send_form(&[("client_id", id), ("scopes", "")]))?;
-        let interval = Duration::from_secs(v["interval"].as_u64().unwrap_or(5).clamp(5, 60));
-        let code = field(&v, "user_code")?;
-        session.device = Some(Device {
-            code: field(&v, "device_code")?.to_owned(),
-            next: Instant::now() + interval,
-            interval,
-            expires: Instant::now() + Duration::from_secs(v["expires_in"].as_u64().unwrap_or(600).min(1800)),
-        });
-        super::routes::explore("", Path::new("https://www.twitch.tv/activate"));
-        return Ok(json!({"device":code}));
-    }
-    let d = session.device.as_mut().context("Inicie o login Twitch.")?;
-    ensure!(Instant::now() < d.expires, "Código Twitch expirado.");
-    if Instant::now() < d.next {
-        return Ok(json!({"pending":true}));
-    }
-    d.next = Instant::now() + d.interval;
-    let r = agent().post("https://id.twitch.tv/oauth2/token").send_form(&[
-        ("client_id", id),
-        ("scopes", ""),
-        ("device_code", &d.code),
-        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-    ]);
-    let token = match r {
-        Err(ureq::Error::Status(400, r)) => {
-            let err: Value = serde_json::from_reader(r.into_reader().take(4096))?;
-            ensure!(err["message"] == "authorization_pending", "Login Twitch cancelado ou expirado.");
-            return Ok(json!({"pending":true}));
-        }
-        other => read(other)?,
-    };
-    let profile = read(
-        agent()
-            .get("https://id.twitch.tv/oauth2/validate")
-            .set("Authorization", &format!("OAuth {}", field(&token, "access_token")?))
-            .call(),
-    )?;
-    ensure!(profile["client_id"] == id, "Conta Twitch inválida.");
-    session.twitch = Some(field(&profile, "login")?.to_owned());
-    session.device = None;
-    Ok(json!({"done":true}))
 }
 
 fn drive(method: &str, url: &str, token: &str) -> ureq::Request {
@@ -369,7 +379,7 @@ fn verified(v: &Value) -> bool {
             .as_str()
             .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
 }
-fn hash(path: &Path) -> Result<String> {
+pub(super) fn hash(path: &Path) -> Result<String> {
     let mut h = Sha256::new();
     std::io::copy(&mut File::open(path)?, &mut h)?;
     Ok(format!("{:x}", h.finalize()))
@@ -431,31 +441,169 @@ fn transfer(app: &Arc<SharedApp>, token: &str, restore_id: Option<&str>) -> Resu
 }
 pub(super) fn handle(app: &Arc<SharedApp>, body: &Value) -> Result<Value> {
     let mut s = SESSION.try_lock().map_err(|_| anyhow::anyhow!("Aguarde a operação em andamento."))?;
-    if s.google.as_ref().is_some_and(|g| Instant::now() >= g.expires) {
-        s.google = None;
+    if s.as_ref().is_some_and(|g| Instant::now() >= g.expires) {
+        *s = None;
     }
     let action = super::routes::text(body, "action");
+    let login = app.state_dir.join(LOGIN);
+    let mut reconnect = false;
+    let file = app.state_dir.join("backup-schedule.json");
+    let mut plan = schedule(&file);
+    let now = timestamp();
+    if s.is_none() && login.is_file() && matches!(action, "status" | "list" | "push" | "pull" | "schedule" | "tick") {
+        match resume_google(&app.state_dir) {
+            Ok(user) => *s = Some(user),
+            Err(_) => reconnect = true,
+        }
+    }
     match action {
-        "google" => s.google = Some(google(app)?),
-        "twitch" | "poll" => return twitch(app, &mut s, action == "twitch"),
-        "unlink" => *s = Session::default(),
+        "google" => {
+            let account = google(app)?;
+            if plan.email != account.email {
+                plan = Schedule::default();
+                plan.save(&file)?;
+            }
+            *s = Some(account);
+        }
+        "schedule" => {
+            let days = body["days"].as_u64().context("Intervalo inválido.")?;
+            ensure!(matches!(days, 0 | 1 | 7 | 30), "Intervalo inválido.");
+            if days == 0 {
+                plan = Schedule::default();
+            } else {
+                let user = s.as_ref().context("Conecte o Drive.")?;
+                ensure!(body["email"] == user.email, "Confirme a conta novamente.");
+                plan = Schedule { days, email: user.email.clone(), next: now + days * 86400, ..Default::default() };
+            }
+            plan.save(&file)?;
+        }
+        "tick" => {
+            if !plan.due(now) {
+                return Ok(json!({}));
+            }
+            let success = s
+                .as_ref()
+                .filter(|user| user.email == plan.email)
+                .is_some_and(|user| transfer(app, &user.access, None).is_ok());
+            plan.failed = !success;
+            if success {
+                plan.last = now;
+            }
+            plan.next = now + if success { plan.days * 86400 } else { 3600 };
+            plan.save(&file)?;
+        }
+        "unlink" => {
+            plan = Schedule::default();
+            plan.save(&file)?;
+            if login.exists() {
+                fs::remove_file(login)?;
+            }
+            *s = None;
+        }
         "folder" => super::routes::explore("", &app.state_dir),
         "status" => (),
         "list" | "push" | "pull" => {
-            let token = &s.google.as_ref().context("Conecte o Google Drive.")?.access;
+            let account = s.as_ref().context("Conecte o Google Drive.")?;
+            let token = &account.access;
             if action == "list" {
                 return Ok(json!({"files":list(token)?}));
             }
+            ensure!(
+                super::routes::text(body, "email") == account.email,
+                "A conta mudou. Abra o perfil e confirme o Drive novamente."
+            );
             return transfer(app, token, (action == "pull").then(|| super::routes::text(body, "id")));
         }
         _ => bail!("Ação desconhecida."),
     }
-    Ok(json!({"email":s.google.as_ref().map(|g|&g.email),"twitch":s.twitch,
-        "googleReady":app.state_dir.join("google-desktop.json").is_file(),"twitchReady":app.state_dir.join("twitch-client-id.txt").is_file()}))
+    Ok(
+        json!({"days":plan.days,"next":plan.next,"last":plan.last,"failed":plan.failed,"email":s.as_ref().map(|g|&g.email),"photo":s.as_ref().and_then(|g|g.photo.as_ref()),
+        "saved":app.state_dir.join(LOGIN).is_file(),"reconnect":reconnect,"googleReady":google_config(&app.state_dir).is_ok()}),
+    )
+}
+pub(super) fn open_url(auth: &Url) -> Result<()> {
+    // Pass the entire authorization URL to the browser, including state and PKCE.
+    let url = windows::core::HSTRING::from(auth.as_str());
+    // SAFETY: the UTF-16 URL lives through ShellExecuteW and the callers supply fixed HTTPS endpoints.
+    let opened = unsafe {
+        windows::Win32::UI::Shell::ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            &url,
+            None,
+            None,
+            windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+        )
+    };
+    ensure!(opened.0 as isize > 32, "Não foi possível abrir o navegador.");
+    Ok(())
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Schedule {
+    days: u64,
+    email: String,
+    next: u64,
+    last: u64,
+    failed: bool,
+}
+impl Schedule {
+    fn due(&self, now: u64) -> bool {
+        matches!(self.days, 1 | 7 | 30) && self.next > 0 && self.next <= now
+    }
+    fn save(&self, path: &Path) -> Result<()> {
+        crate::files::write_atomic(path, &serde_json::to_vec(self)?)?;
+        Ok(())
+    }
+}
+fn timestamp() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+fn schedule(path: &Path) -> Schedule {
+    fs::read(path).ok().and_then(|s| serde_json::from_slice(&s).ok()).unwrap_or_default()
+}
+pub(super) fn watch_backups(app: &Arc<SharedApp>) {
+    let app = Arc::downgrade(app);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(60));
+        let Some(app) = app.upgrade() else { break };
+        if schedule(&app.state_dir.join("backup-schedule.json")).due(timestamp())
+            && !app.job.lock().unwrap().running
+            && !crate::apply::state::is_league_running()
+        {
+            let _ = handle(&app, &json!({"action":"tick"}));
+        }
+    });
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn backup_is_opt_in_and_waits_for_deadline() {
+        assert!(!Schedule::default().due(u64::MAX));
+        for days in [1, 7, 30] {
+            let p = Schedule { days, next: 123, ..Default::default() };
+            assert!(!p.due(122));
+            assert!(p.due(123));
+            assert!(p.due(500));
+        }
+    }
+    #[test]
+    fn saved_login_is_bound_to_windows() {
+        let secret = b"test-only-refresh-token";
+        let mut saved = protect(secret, true).unwrap();
+        assert!(!saved.windows(secret.len()).any(|w| w == secret));
+        assert_eq!(protect(&saved, false).unwrap(), secret);
+        *saved.last_mut().unwrap() ^= 1;
+        assert!(protect(&saved, false).is_err());
+    }
+    #[test]
+    fn drive_requires_a_desktop_client() {
+        let client = json!({"client_id":"example.apps.googleusercontent.com","client_secret":"example"});
+        assert!(desktop_client(&json!({"installed":client})).is_ok());
+        assert!(desktop_client(&json!({"web":client})).is_err());
+        assert!(desktop_client(&json!({"installed":{"client_id":"example.apps.googleusercontent.com"}})).is_err());
+    }
     #[test]
     fn callback_requires_state() {
         assert_eq!(callback("GET /?code=a%2Fb&state=test HTTP/1.1", "test").as_deref(), Some("a/b"));

@@ -224,26 +224,31 @@ pub fn run(app: App) -> ! {
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. }
             | Event::UserEvent(UserEvent::Control(Control::Close))
-                if !failed && !closing && app.accepted() && tray.available() =>
+                if !failed && !closing && app.accepted() =>
             {
-                show(handle, SW_HIDE);
+                if tray.available() {
+                    show(handle, SW_HIDE);
+                } else {
+                    window.set_minimized(true);
+                }
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. }
             | Event::UserEvent(UserEvent::Control(Control::Close | Control::Quit) | UserEvent::Quit) => {
+                if closing {
+                    return;
+                }
                 if failed || !app.has_to_stop() {
                     *control_flow = ControlFlow::Exit;
                     return;
                 }
                 show(handle, SW_HIDE);
-                if !closing {
-                    closing = true;
-                    log::info("closing: stopping the patcher first");
-                    let (app, proxy) = (app.clone(), proxy_close.clone());
-                    std::thread::spawn(move || {
-                        let stopped = app.stop(|| !is_shown(handle));
-                        let _ = proxy.send_event(UserEvent::Stopped(stopped));
-                    });
-                }
+                closing = true;
+                log::info("closing: stopping the patcher first");
+                let (app, proxy) = (app.clone(), proxy_close.clone());
+                std::thread::spawn(move || {
+                    let stopped = app.stop(|| !is_shown(handle));
+                    let _ = proxy.send_event(UserEvent::Stopped(stopped));
+                });
             }
             Event::UserEvent(UserEvent::Stopped(stopped)) => {
                 closing = false;

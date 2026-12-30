@@ -189,6 +189,7 @@ async function refresh() {
       if (before === answers) {
         state = applyPendingToggles(s);
         render();
+        checkReport();
         if (!railAsked) { railAsked = true; plugins('list'); }
       }
     }
@@ -342,6 +343,9 @@ function render() {
   const count = document.getElementById('countText');
   count.textContent = `${state.active_count || 0} no jogo · ${available} na seleção · ${shown.length} de ${mods.length} visíveis`;
   count.title = state.patcher_active && state.settings.stop_on_close ? 'Deixe o SkinLabs aberto enquanto joga' : '';
+  const suspects = state.suspects || [];
+  profile('suspectNotice').hidden = !suspects.length;
+  profile('suspectNotice').textContent = 'Suspeitos neste patch por aparecerem em duas ou mais quedas: ' + suspects.join(', ') + '. A causa ainda não foi confirmada. Considere desativá-los antes de jogar.';
   renderContent(shown, champions);
   if (tutorial.open) positionTutorial();
   else if (!tutorialStarted && state.settings.tutorial_seen === false && !dialog && !localImporting &&
@@ -935,21 +939,123 @@ profileMenu.addEventListener('click', e => {
 const cloudNotice = document.getElementById('cloudNotice');
 const profile = id => document.getElementById(id);
 let transferring = false;
-let twitchTimer;
+let incident = '', reportBusy = false, reportSeen = false;
+const reportApi = data => api('POST','/api/report',data);
+async function checkReport() {
+  if (!state.report_pending) reportSeen = false;
+  if (!state.report_pending || reportSeen || reportBusy || state.league_running || dialog || localImporting ||
+      !document.hasFocus() || document.hidden || tutorial.open || profile('risk').open || profileMenu.matches(':popover-open')) return;
+  await openReport(true);
+}
+async function openReport(auto) {
+  if (reportBusy) return;
+  reportBusy = true;
+  try {
+    const info = state?.report_pending ? await reportApi({action:'pending'}) : {};
+    if (auto && (!info.id || !document.hasFocus() || state.league_running || dialog)) return;
+    incident = info.id || '';
+    reportSeen = !!incident;
+    profile('reportTitle').textContent = incident ? 'Partida interrompida' : 'Relatar bug';
+    profile('reportPrompt').textContent = incident ? 'O jogo fechou de forma inesperada com mods aplicados. Quer relatar isso?' : 'Descreva o que aconteceu. O SkinLabs incluirá os eventos disponíveis desta sessão.';
+    profile('reportDetails').hidden = !incident;
+    profile('reportDetails').open = false;
+    profile('reportSummary').textContent = info.summary || '';
+    profile('reportPath').textContent = incident ? info.folder + '/' + incident + '.zip' : '';
+    profile('reportFolder').hidden = !incident;
+    profile('reportLater').textContent = incident ? 'Agora não' : 'Cancelar';
+    for (const key of ['reportMinute','reportError','reportActivity']) profile(key).value = '';
+    profile('reportRemove').onclick();
+    openDialog('reportOverlay');
+  } catch (err) { if (!auto) alert(err.message); }
+  finally { reportBusy = false; }
+}
+profile('reportBtn').onclick = () => openReport(false);
+profile('reportRemove').onclick = () => {
+  profile('reportImage').hidden = profile('reportRemove').hidden = true;
+  profile('reportImage').removeAttribute('src');
+  profile('reportFile').value = '';
+};
+async function reportPicture(file) {
+  if (!file) return;
+  try {
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 12*1024*1024) throw Error('Use PNG, JPEG ou WebP de até 12 MB.');
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1,1200/Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height = Math.max(1,Math.round(bitmap.height*scale));
+    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+    bitmap.close();
+    const data = canvas.toDataURL('image/jpeg',.76);
+    if (data.length > 900000) throw Error('Recorte a imagem para reduzir o tamanho.');
+    profile('reportImage').src = data;
+    profile('reportImage').hidden = profile('reportRemove').hidden = false;
+  } catch (err) { profile('reportPath').textContent = err.message; }
+}
+profile('reportFile').onchange = e => reportPicture(e.target.files[0]);
+profile('reportOverlay').onpaste = e => {
+  const file = e.clipboardData.files[0];
+  if (file) { e.preventDefault(); reportPicture(file); }
+};
+profile('reportFolder').onclick = () => reportApi({action:'folder'});
+async function finishReport(action) {
+  if (reportBusy) return;
+  if (action === 'dismiss' && (!incident || profile('reportLater').textContent === 'Fechar')) return closeDialog();
+  const photo = profile('reportImage').hidden ? '' : profile('reportImage').src.split(',')[1];
+  if (action !== 'dismiss' && photo && !confirm('Confira a captura. Ela será incluída no ZIP exatamente como aparece, sem ocultar dados visíveis. Continuar?')) return;
+  if (action === 'github' && !confirm('Abrir o GitHub com o resumo e o relato na URL? Revise o rascunho público antes de publicar. O ZIP fica no PC.')) return;
+  reportBusy = true;
+  try {
+    const result = await reportApi({action,id:incident,activity:profile('reportActivity').value,
+      minute:profile('reportMinute').value,error:profile('reportError').value,photo});
+    if (action === 'dismiss') return closeDialog();
+    profile('reportPath').textContent = 'Salvo em ' + result.path;
+    profile('reportFolder').hidden = false;
+    profile('reportLater').textContent = 'Fechar';
+    incident = result.id;
+  } catch (err) { profile('reportPath').textContent = err.message; }
+  finally { reportBusy = false; }
+}
+profile('reportLater').onclick = () => finishReport('dismiss');
+profile('reportSave').onclick = () => finishReport('save');
+profile('reportGit').onclick = () => finishReport('github');
+let driveEmail = '';
 async function showAccount(account) {
-  profile('accountName').textContent = [account.twitch && '@' + account.twitch, account.email].filter(Boolean).join(' · ') || 'Perfil local';
-  profile('accountStatus').textContent = account.email ? 'Drive conectado nesta sessão. Só enviamos arquivos quando você pedir.'
-    : account.twitch ? 'Conecte o Google para usar seu Drive.' : 'Seu acervo fica neste computador. O backup é opcional.';
-  profile('googleLogin').hidden = !!account.email;
-  profile('googleLogin').textContent = account.twitch ? 'Conectar Google Drive' : 'Entrar com Google';
-  profile('twitchLogin').hidden = !!account.twitch;
-  profile('unlinkAccount').hidden = !account.email && !account.twitch;
-  profile('driveControls').hidden = !account.email;
-  profile('accountFolder').hidden = account.googleReady && account.twitchReady;
+  driveEmail = account.email || '';
+  profile('profileState').textContent = driveEmail ? 'Conectado:' : 'Perfil local';
+  profile('profileEmail').textContent = driveEmail || 'Google desconectado';
+  profile('accountName').textContent = driveEmail || 'Perfil local';
+  for (const avatar of document.querySelectorAll('.avatar')) {
+    avatar.hidden = !driveEmail && !!avatar.closest('#profileBtn');
+    const initial = driveEmail ? driveEmail[0].toUpperCase() : 'SL';
+    avatar.textContent = initial;
+    if (account.photo && driveEmail) {
+      const img = new Image();
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      img.onerror = () => img.replaceWith(initial);
+      img.src = account.photo;
+      avatar.replaceChildren(img);
+    }
+  }
+  profile('accountStatus').textContent = driveEmail ? 'Drive conectado. Só enviamos arquivos quando você pedir.'
+    : account.reconnect ? 'Não foi possível reconectar. Confira a internet ou entre novamente.' : 'Seu acervo fica neste computador. O backup é opcional.';
+  profile('googleLogin').hidden = !!driveEmail;
+  profile('googleLogin').disabled = !account.googleReady;
+  profile('driveUnavailable').hidden = !!account.googleReady || !!driveEmail;
+  profile('unlinkAccount').hidden = !account.saved && !driveEmail;
+  profile('driveControls').hidden = !driveEmail;
+  profile('accountFolder').hidden = !!account.googleReady;
+  profile('scheduleControls').hidden = !driveEmail && !account.days;
+  profile('backupDays').value = String(account.days || 0);
+  profile('backupStatus').textContent = account.days
+    ? (account.failed ? 'Falha no último envio. Nova tentativa em ' : 'Próxima cópia em ') + new Date(account.next * 1000).toLocaleString('pt-BR') + ', com o app aberto e fora de partida.'
+    : 'Apenas backups manuais. Desativar não apaga cópias anteriores.';
+  if (account.days && driveEmail) profile('accountStatus').textContent = 'Backup automático ativo nesta conta.';
   const versions = profile('driveVersions');
   versions.replaceChildren();
   profile('pullCloud').disabled = true;
-  if (!account.email) return;
+  if (!driveEmail || profile('paneProfile').hidden) return;
   const {files} = await api('POST', '/api/cloud', {action:'list'});
   for (const f of files) versions.add(new Option(new Date(f.createdTime).toLocaleString('pt-BR') + ' · ' + (Number(f.size)/1048576).toFixed(1) + ' MB', f.id));
   if (!files.length) versions.add(new Option('Nenhuma cópia disponível', ''));
@@ -957,23 +1063,19 @@ async function showAccount(account) {
 }
 async function accountAction(action) {
   if (transferring) return;
+  const days = Number(profile('backupDays').value);
+  if (action === 'schedule' && days && !confirm('Enviar a biblioteca para o Drive de ' + driveEmail + ' a cada ' + days + ' dia(s)? Cada envio cria uma nova cópia.')) return;
   if (action === 'pull' && state?.patcher_active) {
     cloudNotice.textContent = 'Desligue os mods antes de restaurar a biblioteca.';
     return;
   }
-  if (action === 'push' && !confirm('Criar uma nova cópia da biblioteca no Google Drive desta conta?')) return;
+  if (action === 'push' && (!driveEmail || !confirm('Criar uma nova cópia da biblioteca no Google Drive de ' + driveEmail + '?'))) return;
   if (action === 'pull' && !confirm('Adicionar os mods desta cópia e aplicar as capas e preferências salvas? Os outros mods locais serão mantidos.')) return;
   transferring = true;
-  clearTimeout(twitchTimer);
-  if (action !== 'poll') cloudNotice.textContent = ({google:'Autorize no navegador e volte ao SkinLabs.', push:'Enviando a biblioteca…', pull:'Baixando e verificando os arquivos…'})[action] || '';
-  const schedule = () => { twitchTimer = setTimeout(() => { if (dialog === profile('accountOverlay')) accountAction('poll'); }, 5100); };
+  cloudNotice.textContent = ({google:'Autorize no navegador e volte ao SkinLabs.', push:'Enviando a biblioteca…', pull:'Baixando e verificando os arquivos…'})[action] || '';
   try {
-    let result = await api('POST', '/api/cloud', {action, id:profile('driveVersions').value});
-    if (result.device || result.pending) {
-      if (result.device) cloudNotice.textContent = 'Digite ' + result.device + ' em twitch.tv/activate e autorize a entrada.';
-      schedule();
-      return;
-    }
+    let result = await api('POST', '/api/cloud', {action, id:profile('driveVersions').value,
+      days, email: ['push','pull','schedule'].includes(action) ? driveEmail : undefined});
     cloudNotice.textContent = '';
     if (result.done) {
       if (action === 'pull') {
@@ -982,18 +1084,15 @@ async function accountAction(action) {
         showTheme(state.settings.look.dark);
       }
       result = await api('POST','/api/cloud',{action:'status'});
-      cloudNotice.textContent = action === 'push' ? 'Backup verificado no Google Drive.' : action === 'pull' ? 'Biblioteca restaurada. Confira os mods antes de ligar.' : 'Twitch conectada.';
+      cloudNotice.textContent = action === 'push' ? 'Backup verificado no Google Drive.' : 'Biblioteca restaurada. Confira os mods antes de ligar.';
     }
     await showAccount(result);
+    if (action === 'schedule') cloudNotice.textContent = days ? 'Frequência salva.' : 'Backup automático desativado.';
   } catch (err) {
     cloudNotice.textContent = err.message;
   } finally { transferring = false; }
 }
-profile('accountBtn').onclick = () => {
-  openDialog('accountOverlay');
-  accountAction('status');
-};
-for (const [id, action] of Object.entries({ googleLogin:'google', twitchLogin:'twitch', accountFolder:'folder', unlinkAccount:'unlink', pushCloud:'push', pullCloud:'pull' })) {
+for (const [id, action] of Object.entries({ applySchedule:'schedule', googleLogin:'google', accountFolder:'folder', unlinkAccount:'unlink', pushCloud:'push', pullCloud:'pull' })) {
   profile(id).onclick = () => accountAction(action);
 }
 document.getElementById('importBtn').onclick = window.triggerImport;
@@ -1240,6 +1339,7 @@ function openSettings() {
 // The tabs of the settings: with the mouse, or the arrows once one has the focus.
 const settingsTabs = [...document.querySelectorAll('#settingsTabs [role=tab]')];
 function showSettingsTab(tab) {
+  if (tab.id === 'tabProfile') accountAction('status');
   for (const t of settingsTabs) {
     t.classList.toggle('active', t === tab);
     t.setAttribute('aria-selected', String(t === tab));
@@ -1374,9 +1474,9 @@ const tutorialSteps = [
   ['Manutenção', '#mendAllBtn', 'Repare a biblioteca',
     'Após uma atualização do LoL, use Perfil → Reparar mods. Aguarde a verificação e revise o filtro Com problemas.',
     'Se o erro persistir, desabilite o mod afetado. Se o LoL indicar corrupção, interrompa o uso dos mods e repare o jogo.'],
-  ['Conta e atualizações', '#accountBtn', 'Guarde uma cópia',
-    'Abra o menu do perfil e escolha Perfil. A biblioteca fica no computador. Para o backup opcional, entre com Google e use Criar backup. Cada envio cria uma nova cópia no seu Drive.',
-    'Em Cópias recentes, selecione a cópia desejada antes de usar Restaurar. Confira a data e guarde uma cópia atual antes de prosseguir.'],
+  ['Conta e atualizações', '#tabProfile', 'Guarde uma cópia',
+    'Abra Configurações e escolha a aba Perfil. A biblioteca fica no computador. Para o backup opcional, entre com Google e use Criar backup. Cada envio cria uma nova cópia no seu Drive.',
+    'Em Cópias recentes, selecione a cópia desejada antes de usar Importar do backup. Confira a data e guarde uma cópia atual antes de prosseguir.'],
   ['Conta e atualizações', '#checkUpdate', 'Mantenha o app atualizado',
     'Abra Perfil → Configurações → Aplicativo e clique em Procurar atualização. Se houver uma nova versão, use Atualizar agora fora da partida.',
     'O X minimiza o app para a bandeja. Para encerrar de vez, escolha Sair do SkinLabs no menu do perfil.'],
@@ -1520,6 +1620,7 @@ if (document.documentElement.dataset.riskPending === 'true') {
     try {
       await api('POST', '/api/consent', { accepted: true });
       risk.close();
+      accountAction('status');
       refresh();
     } catch (error) {
       document.getElementById('riskError').textContent = error.message;
@@ -1527,6 +1628,8 @@ if (document.documentElement.dataset.riskPending === 'true') {
     }
   };
   risk.showModal();
+} else {
+  accountAction('status');
 }
 
 // League may have started or ended meanwhile.
