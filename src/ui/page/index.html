@@ -24,9 +24,9 @@
       </nav>
 
       <div class="actions">
-        <button id="patcherBtn" class="btn btn-outline" title="Liga ou desliga os mods no jogo">
+        <button id="patcherBtn" class="btn btn-outline" disabled title="Aplicação desativada por segurança">
           <span id="patcherIconWrap" style="display:inline-flex;align-items:center"></span>
-          <span id="patcherBtnText">Ligar mods</span>
+          <span id="patcherBtnText">Mods pausados</span>
         </button>
         <button id="themeBtn" class="btn btn-ghost btn-icon" title="Trocar o tema" aria-label="Trocar o tema"></button>
         <button id="folderBtn" aria-label="Pasta" title="Abrir pasta da biblioteca" class="btn btn-outline">
@@ -350,7 +350,7 @@
           <label class="setting"><span><b>Esconder skins oficiais que eu não tenho</b><small>Vale para o carrossel, a partir da próxima seleção de campeões.</small></span><input id="hideLocked" type="checkbox" class="toggle" /></label>
         </section>
         <section id="paneApp" role="tabpanel" aria-labelledby="tabApp" hidden>
-          <label class="setting"><span><b>Tirar os mods do jogo também ao sair do SkinLabs</b><small>Com o app aberto, os arquivos originais voltam ao fim de cada partida. O X só minimiza. Para sair, use o menu do perfil.</small></span><input id="stopOnClose" type="checkbox" class="toggle" /></label>
+          <label class="setting"><span><b>Restauração ao sair</b><small>O SkinLabs tenta restaurar os originais ao sair, independentemente da preferência anterior.</small></span><input id="stopOnClose" disabled type="checkbox" class="toggle" /></label>
           <label class="setting"><span><b>Diminuir a qualidade das texturas quando um mod não couber</b><small>Só quando não há outro jeito. O cartão do mod diz o que mudou.</small></span><input id="reduceTextures" type="checkbox" class="toggle" /></label>
           <div class="setting"><span><b>SkinLabs <span id="appVersion"></span></b><small>Procura uma versão nova do aplicativo.</small></span><button id="checkUpdate" class="btn btn-outline">Procurar atualização</button></div>
         </section>
@@ -432,7 +432,7 @@
       <div id="tutorialBody" aria-live="polite" aria-atomic="true" tabindex="0">
         <h2 id="tutorialTitle"></h2>
         <div id="tutorialDemo" hidden aria-hidden="true">
-          <span></span><span class="btn btn-outline">Aplicar agora</span>
+          <span></span><span class="btn btn-outline">Biblioteca</span>
           <span class="switch" aria-checked="true"><span class="switch-thumb"></span></span>
         </div>
         <p id="tutorialText"></p>
