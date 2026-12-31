@@ -18,26 +18,18 @@ use std::path::{Path, PathBuf};
 enum OnDisk {
     /// Still exactly what Magnolia wrote: restoring the backup is safe.
     Ours,
-    /// Magnolia's layout (size and table of contents unchanged) with other bytes in the written
-    /// part: a write that was interrupted (crash, power loss) or a piggyback write recorded in the
-    /// state but never completed. Restored from the backup.
-    Interrupted,
     /// The mount WAD is missing (a swap that never completed): restored from the backup.
     Missing,
     /// Already the original bytes: nothing to write.
     AlreadyStock,
-    /// Neither (the game was updated or repaired since): writing the old backup would corrupt the new
-    /// file, so it is skipped and the stale backup dropped.
+    /// Unknown content. Keep the record and backup pending verification.
     Changed(String),
 }
 
-/// Classify the current bytes of a patched stock slot. `toc_slots`: `(offset, csz)` of every entry
-/// of the WAD's current TOC, used for states without `written_sha256`;
-/// `layout_now`: the WAD's current [`wad_layout`], only asked when the slot holds unknown bytes.
+/// Layout alone cannot distinguish a partial write from an external edit.
 fn check_patched_slot(
     current: Option<&[u8]>,
     ps: &PatchedSlotBackup,
-    toc_slots: &HashSet<(u64, u64)>,
     layout_now: impl FnOnce() -> Option<String>,
 ) -> OnDisk {
     let Some(cur) = current else {
@@ -47,25 +39,13 @@ fn check_patched_slot(
     if sha == ps.orig_chunk_sha256 {
         return OnDisk::AlreadyStock;
     }
-    if !ps.written_sha256.is_empty() {
-        if sha == ps.written_sha256 {
-            return OnDisk::Ours;
-        }
-        // Neither the original nor the written bytes, in a WAD whose layout Magnolia recorded and
-        // that still has it: only a write that did not finish changes a slot without changing the
-        // table of contents (a game update or repair rewrites the WAD and its checksums).
-        if !ps.wad_layout.is_empty() && layout_now().as_deref() == Some(ps.wad_layout.as_str()) {
-            return OnDisk::Interrupted;
-        }
-        return OnDisk::Changed("the slot no longer holds the bytes Magnolia wrote".into());
+    if sha != ps.written_sha256 {
+        return OnDisk::Changed("cannot verify the written slot bytes".into());
     }
-    // Older state without the written hash: trust the slot only if the WAD still has an entry with
-    // exactly this offset and size (a patched WAD has a different layout).
-    if toc_slots.contains(&(ps.slot_offset, ps.slot_csz as u64)) {
-        OnDisk::Ours
-    } else {
-        OnDisk::Changed("the WAD no longer has an entry at this offset".into())
+    if ps.wad_layout.is_empty() || layout_now().as_deref() != Some(ps.wad_layout.as_str()) {
+        return OnDisk::Changed("cannot verify the original WAD layout".into());
     }
+    OnDisk::Ours
 }
 
 /// Classify the current content of a replaced (hardlinked) mount WAD.
@@ -83,17 +63,7 @@ fn check_replaced_wad(game_dir: &Path, rw: &ReplacedWadBackup) -> Result<OnDisk>
     if sha == rw.orig_sha256 {
         return Ok(OnDisk::AlreadyStock);
     }
-    if rw.built_sha256.is_empty() {
-        // Older state without the built hash: compare with the built container itself.
-        let built = Path::new(&rw.built_wad_path);
-        if built.is_file() && sha256_file(built)? == sha {
-            return Ok(OnDisk::Ours);
-        }
-        return Ok(OnDisk::Changed("cannot verify the WAD is still Magnolia's container".into()));
-    }
-    if !rw.built_layout.is_empty() && wad_layout(&target).ok().as_deref() == Some(rw.built_layout.as_str()) {
-        return Ok(OnDisk::Interrupted);
-    }
+    // The built file may be a hard link to the target, so it cannot verify a legacy record.
     Ok(OnDisk::Changed("the WAD is no longer the container Magnolia mounted".into()))
 }
 
@@ -132,7 +102,7 @@ struct OpenWad {
     file: std::result::Result<File, String>,
     len: u64,
     /// Validated once per open WAD.
-    toc_slots: Option<HashSet<(u64, u64)>>,
+    toc_checked: bool,
     /// Its [`wad_layout`], once asked for (`None`: unreadable).
     layout: Option<Option<String>>,
     /// Records written back into this file (durable once [`OpenWad::finish`] succeeds).
@@ -151,11 +121,11 @@ impl OpenWad {
                 Ok(f)
             })
             .map_err(|e| format!("cannot open {} for restoration: {e}", path.display()));
-        OpenWad { path, file, len, toc_slots: None, layout: None, written: Vec::new() }
+        OpenWad { path, file, len, toc_checked: false, layout: None, written: Vec::new() }
     }
 
-    /// Restore one slot record if its target still holds what Magnolia wrote (or an interrupted
-    /// write of it). Errors: the record could not be restored (its backup is kept).
+    /// Restore one slot record if its target still holds what Magnolia wrote.
+    /// Errors: the record could not be restored (its backup is kept).
     fn restore(&mut self, ps: &PatchedSlotBackup) -> Result<OnDisk> {
         let f = match &mut self.file {
             // Nothing to write back when the apply could not open it for writing either.
@@ -166,23 +136,19 @@ impl OpenWad {
             Ok(f) => f,
         };
         let in_file = ps.slot_offset.checked_add(ps.slot_csz as u64).context("invalid slot range")? <= self.len;
-        if self.toc_slots.is_none() {
+        if !self.toc_checked {
             let toc = wad::read_toc(&self.path)
                 .context("Unreadable WAD. Repair League in the Riot Client before retrying.")?;
             if toc.iter().any(|e| e.off as u64 + e.csz as u64 > self.len) {
                 bail!("Truncated WAD. Repair League in the Riot Client before retrying.");
             }
-            self.toc_slots = Some(toc.iter().map(|e| (e.off as u64, e.csz as u64)).collect());
+            self.toc_checked = true;
         }
         let current = in_file.then(|| read_at(f, ps.slot_offset, ps.slot_csz)).transpose()?;
-        let (path, toc_cache, layout_cache) = (&self.path, &mut self.toc_slots, &mut self.layout);
-        let check = check_patched_slot(
-            current.as_deref(),
-            ps,
-            toc_cache.as_ref().context("missing WAD table of contents")?,
-            || layout_cache.get_or_insert_with(|| wad_layout(path).ok()).clone(),
-        );
-        if matches!(check, OnDisk::Ours | OnDisk::Interrupted) {
+        let check = check_patched_slot(current.as_deref(), ps, || {
+            self.layout.get_or_insert_with(|| wad_layout(&self.path).ok()).clone()
+        });
+        if matches!(check, OnDisk::Ours) {
             let orig =
                 ps.read_backup().with_context(|| format!("cannot read the slot backup {}", ps.backup_chunk_path))?;
             if orig.len() != ps.slot_csz || sha256_bytes(&orig) != ps.orig_chunk_sha256 {
@@ -230,8 +196,10 @@ fn restore_replaced_wad(game_dir: &Path, rw: &ReplacedWadBackup) -> Result<()> {
 /// What [`restore_records`] did.
 #[derive(Debug, Default)]
 pub(super) struct RestoreRun {
-    /// Targets left alone because the game changed them (their stale backups are dropped).
     pub(super) warnings: Vec<String>,
+    /// Unverified changes retained for quarantine.
+    pub(super) skipped: HashSet<RecordKey>,
+    pub(super) already_stock: HashSet<RecordKey>,
     /// Records that could not be restored (missing or damaged backup, I/O error): they stay in the
     /// state with their backups, and the next restore retries them.
     pub(super) failures: Vec<String>,
@@ -244,8 +212,18 @@ pub(super) struct RestoreRun {
 }
 
 impl RestoreRun {
-    pub(super) fn drop_obsolete(&self) {
-        self.obsolete.par_iter().for_each(|p| remove_file_quiet(p));
+    /// Use the entire remaining state, not just the records included in this run.
+    /// Another mod or a failed record may still need a shared backup or built WAD.
+    pub(super) fn drop_obsolete(&self, remaining: Option<&ActiveState>) {
+        let mut needed = HashSet::new();
+        if let Some(state) = remaining {
+            for rw in &state.replaced_wads {
+                needed.insert(norm_path(&rw.backup_path));
+                needed.insert(norm_path(&rw.built_wad_path));
+            }
+            needed.extend(state.patched_slots.iter().map(|ps| norm_path(&ps.backup_chunk_path)));
+        }
+        self.obsolete.par_iter().filter(|p| !needed.contains(&norm_path(p))).for_each(|p| remove_file_quiet(p));
     }
 
     /// The error reporting the failures (the warnings are appended), or the warnings.
@@ -285,6 +263,7 @@ fn restore_target(
     wads: &[ReplacedWadBackup],
     slots: &[PatchedSlotBackup],
     records: &[RecordKey],
+    quarantined: &HashSet<RecordKey>,
 ) -> Vec<Outcome> {
     let mut out: Vec<Outcome> = Vec::with_capacity(records.len());
     let mut open: Option<OpenWad> = None;
@@ -314,12 +293,15 @@ fn restore_target(
             }
             let ow = open.get_or_insert_with(|| OpenWad::open(game_dir.join(&ps.target_rel)));
             out.push(match ow.restore(ps) {
-                Ok(OnDisk::Ours | OnDisk::Interrupted | OnDisk::Missing) => {
+                Ok(OnDisk::Ours | OnDisk::Missing) => {
                     ow.written.push(at);
                     Outcome::Restored("")
                 }
                 Ok(OnDisk::AlreadyStock) => Outcome::AlreadyStock,
-                Ok(OnDisk::Changed(why)) => Outcome::Changed(why),
+                Ok(OnDisk::Changed(why)) => {
+                    failed_ranges.push((start, end));
+                    Outcome::Changed(format!("pending verification ({why})"))
+                }
                 Err(e) => {
                     failed_ranges.push((start, end));
                     Outcome::Failed(format!("{e:#}"))
@@ -329,7 +311,10 @@ fn restore_target(
         }
         let rw = &wads[r.index];
         let res = check_replaced_wad(game_dir, rw).and_then(|c| match c {
-            OnDisk::Ours | OnDisk::Interrupted | OnDisk::Missing => restore_replaced_wad(game_dir, rw).map(|_| c),
+            OnDisk::Missing if quarantined.contains(r) => {
+                Ok(OnDisk::Changed("previously changed WAD is now missing".into()))
+            }
+            OnDisk::Ours | OnDisk::Missing => restore_replaced_wad(game_dir, rw).map(|_| c),
             other => Ok(other),
         });
         out.push(match res {
@@ -338,13 +323,12 @@ fn restore_target(
                 remove_file_quiet(&temp_sibling(&game_dir.join(&rw.target_rel)).to_string_lossy());
                 Outcome::AlreadyStock
             }
-            Ok(OnDisk::Changed(why)) => Outcome::Changed(why),
+            Ok(OnDisk::Changed(why)) => Outcome::Changed(format!("pending verification ({why})")),
             Ok(OnDisk::Missing) => Outcome::Restored(", it was missing"),
-            Ok(OnDisk::Interrupted) => Outcome::Restored(", after an interrupted write"),
             Ok(OnDisk::Ours) => Outcome::Restored(""),
             Err(e) => Outcome::Failed(format!("{e:#}")),
         });
-        if matches!(out.last(), Some(Outcome::Failed(_))) {
+        if matches!(out.last(), Some(Outcome::Failed(_) | Outcome::Changed(_))) {
             out.resize_with(records.len(), || Outcome::Failed("waiting for a newer WAD backup".into()));
             break;
         }
@@ -356,10 +340,15 @@ fn restore_target(
 /// Restore the given backup records, replaced mount WADs and patched slots together, latest
 /// first ([`RecordKey`]), so every backup is written back over exactly what its own step wrote
 /// (a container mounted over a WAD an earlier mod patched is unwound before that patch). Each
-/// target is written back only if it still holds what Magnolia wrote, an interrupted write of
-/// it, or (mounts) nothing at all; targets the game changed are left alone. One record failing
+/// target is written back only if it still holds what Magnolia wrote or the mount is missing.
+/// Unknown contents are left alone and retained for verification. One record failing
 /// defers older overlapping records. Independent WADs are restored side by side.
-pub(super) fn restore_records(game_dir: &Path, wads: &[ReplacedWadBackup], slots: &[PatchedSlotBackup]) -> RestoreRun {
+pub(super) fn restore_records_checked(
+    game_dir: &Path,
+    wads: &[ReplacedWadBackup],
+    slots: &[PatchedSlotBackup],
+    quarantined: &HashSet<RecordKey>,
+) -> RestoreRun {
     let mut run =
         RestoreRun { keep_wads: vec![false; wads.len()], keep_slots: vec![false; slots.len()], ..Default::default() };
     let mut order: Vec<RecordKey> = wads.iter().enumerate().map(|(i, rw)| RecordKey::of_wad(rw, i)).collect();
@@ -371,8 +360,11 @@ pub(super) fn restore_records(game_dir: &Path, wads: &[ReplacedWadBackup], slots
         let rel = if r.is_slot { &slots[r.index].target_rel } else { &wads[r.index].target_rel };
         targets.entry(norm_path(rel)).or_default().push(*r);
     }
-    let per_target: Vec<_> =
-        targets.into_values().par_bridge().map(|r| (restore_target(game_dir, wads, slots, &r), r)).collect();
+    let per_target: Vec<_> = targets
+        .into_values()
+        .par_bridge()
+        .map(|r| (restore_target(game_dir, wads, slots, &r, quarantined), r))
+        .collect();
     let mut done: HashMap<RecordKey, Outcome> =
         per_target.into_iter().flat_map(|(out, r)| r.into_iter().zip(out)).collect();
     for r in order {
@@ -382,20 +374,17 @@ pub(super) fn restore_records(game_dir: &Path, wads: &[ReplacedWadBackup], slots
         } else {
             ("WAD ", wads[i].target_rel.clone())
         };
-        match done.remove(&r).expect("every record is of one WAD") {
+        let outcome = done.remove(&r).expect("every record is of one WAD");
+        if matches!(outcome, Outcome::Changed(_)) {
+            run.skipped.insert(r);
+        }
+        match outcome {
             Outcome::Restored(how) => println!("  RESTORED {kind} : {what} (SHA-256 verified{how})"),
-            Outcome::AlreadyStock => println!("  STOCK {kind}    : {what} (already original)"),
-            Outcome::Changed(why) => {
-                let target = if r.is_slot {
-                    format!("a slot of {} at offset {}", slots[i].target_rel, slots[i].slot_offset)
-                } else {
-                    what
-                };
-                let w = format!("skipped restoring {target}: {why} (the game was probably updated or repaired); its backup was dropped");
-                println!("  SKIPPED {kind}  : {w}");
-                run.warnings.push(w);
+            Outcome::AlreadyStock => {
+                run.already_stock.insert(r);
+                println!("  STOCK {kind}    : {what} (already original)");
             }
-            Outcome::Failed(why) => {
+            Outcome::Changed(why) | Outcome::Failed(why) => {
                 println!("  FAILED {kind}   : {what}: {why}");
                 run.failures.push(format!("{what}: {why}"));
                 if r.is_slot {
@@ -413,11 +402,12 @@ pub(super) fn restore_records(game_dir: &Path, wads: &[ReplacedWadBackup], slots
             run.obsolete.push(wads[i].built_wad_path.clone());
         }
     }
-    // One backup file holds many slots: it stays while a record that failed needs it.
-    let kept: HashSet<&str> =
-        slots.iter().zip(&run.keep_slots).filter(|(_, k)| **k).map(|(ps, _)| ps.backup_chunk_path.as_str()).collect();
     run.obsolete.sort();
     run.obsolete.dedup();
-    run.obsolete.retain(|p| !kept.contains(p.as_str()));
     run
+}
+
+#[cfg(test)]
+pub(super) fn restore_records(game_dir: &Path, wads: &[ReplacedWadBackup], slots: &[PatchedSlotBackup]) -> RestoreRun {
+    restore_records_checked(game_dir, wads, slots, &HashSet::new())
 }

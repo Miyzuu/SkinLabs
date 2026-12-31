@@ -157,7 +157,6 @@ pub(super) fn page_state(app: &SharedApp) -> Value {
             "game_dir": settings.game_dir,
             "locale": settings.locale,
             "allow_reduced_textures": settings.allow_reduced_textures,
-            "stop_on_close": settings.stop_on_close,
             "tutorial_seen": settings.tutorial_seen,
             "look": settings.look,
             "modes": modes_json,

@@ -6,7 +6,7 @@
 //! - [`library`], [`preview`] and [`settings`]: the user's mods, their pictures, the user's choices;
 //! - [`jobs`] run in the background: [`sync`] brings the game to the mods that are turned on, [`containers`]
 //!   checks the container catalog; [`checks`] looks which mods can be installed; [`last_match`] tells the log
-//!   how League fared with them; [`repair`] puts the mods in again after the Riot client took them out;
+//!   how League fared with them; [`repair`] reports changes made by the Riot client;
 //!   [`close`] stops the patcher before the app closes;
 //! - [`update`] finds and installs new versions of Magnolia, after a look at their [`signature`];
 //! - [`messages`] and [`notes`] put technical errors and warnings into plain words.
@@ -18,6 +18,8 @@ mod cloud;
 mod containers;
 mod dialogs;
 mod http;
+pub mod installation;
+mod integrity;
 mod jobs;
 mod last_match;
 mod library;
@@ -25,6 +27,7 @@ mod messages;
 mod notes;
 mod pengu;
 mod preview;
+mod reference;
 mod repair;
 mod reports;
 mod routes;
@@ -94,6 +97,7 @@ impl App {
 pub fn start(state_dir: &Path) -> Result<App> {
     let app = Arc::new(startup::open(state_dir)?);
     startup::adopt_applied_mods(&app);
+    integrity::check(&app);
     let stopping = close::stop_what_was_left(&app);
     // In the background: check the container catalog again if the game changed, then look at the mods of
     // the library so that turning one on is quick.
@@ -110,7 +114,7 @@ pub fn start(state_dir: &Path) -> Result<App> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).context("failed to open a local port")?;
     let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
     let shared = app.clone();
-    let consent = Arc::new(routes::Consent::new(&app, &url, stopping));
+    let consent = Arc::new(routes::Consent::new(&app, &url));
     let gate = consent.clone();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {

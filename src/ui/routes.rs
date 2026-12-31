@@ -5,7 +5,7 @@ use super::client;
 use super::containers::{check_catalog, spawn_catalog_refresh};
 use super::dialogs::{pick_game_folder, pick_mod_files};
 use super::http::{Request, Response};
-use super::jobs::{spawn_apply_job, trigger_reconcile};
+
 use super::last_match::note_last_match;
 use super::library::{delete_mod, earlier_version, edit_mod, import_mod, replace_mod, turn_on, Imported};
 use super::messages::{Problem, LEAGUE_RUNS};
@@ -47,12 +47,11 @@ pub(super) fn not_now(e: impl std::fmt::Display) -> Refused {
 }
 
 // Bump this value whenever the risk notice changes. Never inherit consent from Magnolia.
-const TERMS: &str = "skinlabs-risk-v2";
+const TERMS: &str = "skinlabs-risk-v3";
 
 pub(super) struct Consent {
     started: std::sync::Once,
     url: String,
-    recovering: bool,
 }
 
 impl Consent {
@@ -60,8 +59,8 @@ impl Consent {
         self.started.is_completed()
     }
 
-    pub(super) fn new(app: &Arc<SharedApp>, url: &str, recovering: bool) -> Self {
-        let gate = Self { started: Default::default(), url: url.into(), recovering };
+    pub(super) fn new(app: &Arc<SharedApp>, url: &str) -> Self {
+        let gate = Self { started: Default::default(), url: url.into() };
         if std::fs::read_to_string(app.state_dir.join("consent.txt")).as_deref().ok() == Some(TERMS) {
             gate.activate(app);
         }
@@ -72,13 +71,6 @@ impl Consent {
         self.started.call_once(|| {
             client::start(app, &self.url);
             super::cloud::watch_backups(app);
-            if !self.recovering && !client::stopped(app) && !*app.patcher_active.lock().unwrap() {
-                if super::last_match::last_match_was_corrupt(app) {
-                    log::warn("Automatic start skipped after a corrupt match.");
-                } else if let Err(e) = spawn_apply_job(app.clone()) {
-                    log::warn(format!("Automatic start skipped: {e}"));
-                }
-            }
             let watched = app.clone();
             thread::spawn(move || super::repair::watch(&watched));
         });
@@ -136,15 +128,28 @@ pub(super) fn answer(app: &Arc<SharedApp>, request: &Request, consent: &Consent)
 }
 
 /// Do what the page asks for; most answers are its new state. `None`: there is no such request.
-fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, Refused>> {
+pub(super) fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, Refused>> {
     let with_body = |act: fn(&Arc<SharedApp>, &Value) -> Result<Value, Refused>| {
         serde_json::from_slice(body).map_err(|_| invalid("invalid json")).and_then(|v| act(app, &v))
     };
+    // Desktop edits must never start or resync a patch outside champion select.
+    if matches!(path, "/api/toggle" | "/api/offer" | "/api/replace" | "/api/delete" | "/api/disable-all")
+        && *app.patcher_active.lock().unwrap()
+    {
+        return Some(Err(not_now("Restaure os arquivos antes de alterar a biblioteca.")));
+    }
     Some(match path {
         "/api/diagnostics" => {
             let dir = app.settings.lock().unwrap().game_dir.clone();
             Ok(json!({"warnings":super::view::diagnostics(std::path::Path::new(&dir), &app.state_dir)}))
         }
+        "/api/integrity-check" => super::reference::check(app),
+        "/api/repaired" => {
+            super::integrity::repaired(app).map(|()| page_state(app)).map_err(|e| not_now(format!("{e:#}")))
+        }
+        "/api/history" => crate::apply::state::history::read(&app.state_dir)
+            .map(|events| json!({ "events": events }))
+            .map_err(|_| not_now("Não foi possível ler o histórico local de alterações.")),
         "/api/report" => with_body(|app, body| super::reports::handle(app, body).map_err(invalid)),
         "/api/cloud" => with_body(|app, body| super::cloud::handle(app, body).map_err(invalid)),
         "/api/toggle" => with_body(toggle),
@@ -179,10 +184,6 @@ fn post(app: &Arc<SharedApp>, path: &str, body: &[u8]) -> Option<Result<Value, R
         "/api/offer" => with_body(|app, body| {
             let on = body.get("available").and_then(Value::as_bool).unwrap_or(false);
             client::offer(app, text(body, "id"), on).map(|()| page_state(app))
-        }),
-        "/api/use" => with_body(|app, body| {
-            let id = body.get("id").and_then(Value::as_str);
-            client::choose(app, &text(body, "champion").to_ascii_lowercase(), id).map(|()| page_state(app))
         }),
         "/api/mend" => {
             with_body(|app, body| client::mend(app, body.get("id").and_then(Value::as_str)).map(|()| page_state(app)))
@@ -279,9 +280,6 @@ fn disable_all(app: &Arc<SharedApp>) -> Result<Value, Refused> {
         }
         let _ = app.save_library(&mods);
     }
-    if active {
-        trigger_reconcile(app.clone());
-    }
     Ok(page_state(app))
 }
 
@@ -294,6 +292,9 @@ fn toggle(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
     }
     let turned_on = {
         let mut mods = app.mods.lock().unwrap();
+        if mods.iter().any(|m| m.id == id && client::is_champion_skin(m)) {
+            return Err(invalid("Escolha a skin na seleção de campeões."));
+        }
         turn_on(&mut mods, id, enabled);
         let _ = app.save_library(&mods);
         mods.iter().find(|m| m.id == id && enabled).cloned()
@@ -301,9 +302,6 @@ fn toggle(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
     // Asked for again: looked at again.
     if let Some(m) = turned_on {
         app.forget_refusal(&m);
-    }
-    if active {
-        trigger_reconcile(app.clone());
     }
     Ok(page_state(app))
 }
@@ -314,9 +312,7 @@ fn edit(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
 }
 
 fn replace(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
-    if replace_mod(app, text(body, "old"), text(body, "new")).map_err(invalid)? {
-        trigger_reconcile(app.clone());
-    }
+    replace_mod(app, text(body, "old"), text(body, "new")).map_err(invalid)?;
     Ok(page_state(app))
 }
 
@@ -332,9 +328,6 @@ fn delete(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
         if delete_mod(app, &mut mods, id) {
             let _ = app.save_library(&mods);
         }
-    }
-    if resync {
-        trigger_reconcile(app.clone());
     }
     Ok(page_state(app))
 }

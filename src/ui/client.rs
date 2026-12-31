@@ -5,17 +5,17 @@
 //! - it asks for the custom skins of a champion and chooses one of them (`/client/…`, [`answer`]);
 //! - a newer version of a mod is looked for by the user in the browser, and found among the downloads
 //!   ([`Hunt`]);
-//! - each match ends with a restore. Corrupt files also require a manual restart of the mods ([`watch_matches`]).
+//! - each match ends with a restore. An integrity error blocks further application ([`watch_matches`]).
 
 use super::http::{Request, Response};
+use super::integrity;
 use super::jobs::{spawn_apply_job, spawn_restore_job_saying, trigger_reconcile};
-use super::last_match::last_match_was_corrupt;
 use super::library::{import_mod, turn_on, Imported, LibraryMod};
 use super::messages::LEAGUE_RUNS;
 use super::pengu;
 use super::routes::{import, invalid, not_now, text, unless_league_runs, Refused};
 use super::state::SharedApp;
-use crate::apply::state::{is_league_running, read_mods_in_game};
+use crate::apply::state::is_league_running;
 use crate::files::{norm_path, write_atomic};
 use crate::formats::mod_reader::{load_mod, ModEntry};
 use crate::game::index::GameIndex;
@@ -46,6 +46,8 @@ pub(super) type Skins = BTreeMap<String, Vec<u32>>;
 
 #[derive(Default)]
 pub(super) struct ClientState {
+    pub(super) integrity_locked: AtomicBool,
+    pub(super) match_observation: Mutex<Option<super::last_match::MatchObservation>>,
     /// Why the plugin is not in Pengu Loader; empty when it is.
     plugin_problem: Mutex<String>,
     /// The file dialog is open for the client.
@@ -259,9 +261,6 @@ fn begin_selection(app: &Arc<SharedApp>) -> Result<(), Refused> {
     if active || !app.mods.lock().unwrap().iter().any(|m| m.enabled) {
         return Ok(());
     }
-    if last_match_was_corrupt(app) {
-        return Err(not_now("A última partida indicou arquivos corrompidos. Confira o SkinLabs."));
-    }
     spawn_apply_job(app.clone()).map_err(not_now)
 }
 
@@ -300,6 +299,7 @@ pub(super) fn skins_for(app: &SharedApp, champion: &str) -> Value {
         "problem": list(&job["problems"]).first().map(|p| p["text"].clone()),
         "notice": state["patch_notice"],
         "stopped": stopped(app),
+        "integrity_locked": integrity::locked(app),
         "playing": state["league_running"],
         "hide_locked": app.settings.lock().unwrap().look.hide_locked,
     })
@@ -325,9 +325,6 @@ fn add(app: &Arc<SharedApp>, champion: &str) -> Result<Value, Refused> {
 /// Start what belongs to the client. `url`: where this app answers.
 pub(super) fn start(app: &Arc<SharedApp>, url: &str) {
     try_plugin(app, url);
-    if let Err(e) = pengu::repair_legacy_path(&app.state_dir) {
-        log::warn(format!("could not repair the Pengu path: {e:#}"));
-    }
     let filled = app.clone();
     thread::spawn(move || fill_skins(&filled));
     let watched = app.clone();
@@ -440,17 +437,23 @@ fn stopped_path(app: &SharedApp) -> PathBuf {
     app.state_dir.join("stopped.txt")
 }
 
-/// Whether the mods stay out of the game until the user says otherwise.
+/// Both the user pause and the integrity lock prevent application.
 pub(super) fn stopped(app: &SharedApp) -> bool {
-    !app.allow_game_writes || stopped_path(app).is_file()
+    !app.allow_game_writes
+        || integrity::locked(app)
+        || integrity::quarantined(&app.state_dir)
+        || stopped_path(app).try_exists().unwrap_or(true)
 }
 
 pub(super) fn refuse_when_stopped(app: &SharedApp) -> Result<(), Refused> {
+    if integrity::locked(app) {
+        return Err(not_now(integrity::MESSAGE));
+    }
     if !app.allow_game_writes {
         return Err(not_now("Aplicação desativada por risco de banimento."));
     }
     if stopped(app) {
-        return Err(not_now("mods pausados. Use Ligar mods no SkinLabs para retomar."));
+        return Err(not_now("Mods pausados. Consulte Saúde do jogo no SkinLabs."));
     }
     Ok(())
 }
@@ -463,6 +466,11 @@ pub(super) fn pause(app: &SharedApp) -> Result<()> {
 }
 
 pub(super) fn resume(app: &SharedApp) -> Result<()> {
+    integrity::ensure_applicable(app)?;
+    anyhow::ensure!(
+        crate::apply::state::load_state(&app.state_dir)?.is_none(),
+        "Restaure os arquivos pendentes antes de continuar."
+    );
     match fs::remove_file(stopped_path(app)) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         result => result.context("Não foi possível remover a pausa"),
@@ -472,50 +480,73 @@ pub(super) fn resume(app: &SharedApp) -> Result<()> {
 /// Take the mods out, and leave them out, when the game said that its files are corrupt. Nothing here tries
 /// to get past a check of the game.
 fn stop_for_good(app: &Arc<SharedApp>) {
-    let said = "A última partida acabou com erro de arquivo corrompido. O SkinLabs devolveu os arquivos originais e desligou os mods.";
+    integrity::lock(app);
+    let said = "A última partida indicou arquivos corrompidos. Repare o LoL no Riot Client antes de jogar.";
     log::error(said);
     if let Err(e) = write_atomic(&stopped_path(app), said.as_bytes()) {
         log::error(format!("{e:#}"));
     }
     // A sync under way ends first.
-    for _ in 0..60 {
-        match spawn_restore_job_saying(app.clone(), vec![said.to_string()]) {
+    let restored = format!("{said} O SkinLabs restaurou as alterações registradas.");
+    for remaining in (0..60).rev() {
+        match spawn_restore_job_saying(app.clone(), vec![restored.clone()]) {
             Ok(()) => return,
+            Err(e) if remaining == 0 => {
+                log::error(format!("Não foi possível iniciar a restauração. {e:#}"));
+                return;
+            }
             Err(_) => thread::sleep(Duration::from_secs(1)),
         }
     }
 }
 
 pub(super) fn after_match(app: &Arc<SharedApp>) {
-    if is_league_running() || read_mods_in_game(&app.state_dir).is_empty() {
+    if is_league_running() {
         return;
     }
-    if last_match_was_corrupt(app) {
+    integrity::check(app);
+    if !super::close::has_to_stop(app) {
+        return;
+    }
+    if integrity::locked(app) {
         stop_for_good(app);
     } else {
-        super::close::restore_while(app, || !is_league_running(), |app| !read_mods_in_game(&app.state_dir).is_empty());
+        super::close::stop(app, || !is_league_running());
     }
+}
+
+pub(super) fn after_confirmed_match(app: &Arc<SharedApp>, since: SystemTime) {
+    if is_league_running() {
+        return;
+    }
+    super::last_match::confirm_match(app, since);
+    after_match(app);
 }
 
 /// Look at how each match with mods ended, for as long as the app runs.
 fn watch_matches(app: &Arc<SharedApp>, url: &str) {
+    let mut last_idle = SystemTime::UNIX_EPOCH;
     let mut playing = is_league_running();
-    let mut observed = super::reports::game_process();
+    super::reports::hold_game();
     loop {
         thread::sleep(Duration::from_secs(2));
         // Pengu Loader may be activated while the app is open.
         if pengu_core().is_some() && !app.client.plugin_problem.lock().unwrap().is_empty() {
             try_plugin(app, url);
         }
+        let checked_at = SystemTime::now();
         let now = is_league_running();
         if now && !playing {
-            observed = super::reports::game_process();
+            super::last_match::match_started(app);
         }
         if playing && !now {
-            super::reports::record_exit(observed.take());
+            super::last_match::game_ended(app);
             // The log is complete a moment after the game is gone.
             thread::sleep(Duration::from_secs(2));
-            after_match(app);
+            after_confirmed_match(app, last_idle);
+        }
+        if !now {
+            last_idle = checked_at;
         }
         playing = now;
     }
@@ -637,7 +668,9 @@ pub(super) fn view(app: &SharedApp) -> Value {
     json!({
         "version": VERSION,
         "plugin_problem": *app.client.plugin_problem.lock().unwrap(),
+        "quarantined": integrity::quarantined(&app.state_dir),
         "stopped": stopped(app),
+        "integrity_locked": integrity::locked(app),
         "checking": checking.running.then(|| checking.now.clone()),
         "hunt": hunt.map(|h| json!({ "id": h.id, "found": h.found, "said": h.said })),
     })

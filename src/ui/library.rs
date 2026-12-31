@@ -3,7 +3,7 @@
 use super::messages::LEAGUE_RUNS;
 use super::preview::extract_mod_preview;
 use super::state::SharedApp;
-use crate::apply::state::is_league_running;
+use crate::apply::state::{is_league_running, sha256_file};
 use crate::formats::mod_reader::load_mod;
 use crate::game::index::GameIndex;
 use crate::planning::classify::{category, parts_to_show, CATEGORIES};
@@ -12,7 +12,6 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -30,6 +29,9 @@ pub(super) struct LibraryMod {
     pub(super) skin_id: u32,
     pub(super) format: String,
     pub(super) file_size: u64,
+    /// Identity of the imported archive. A matching file name or timestamp is never sufficient.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) archive_sha256: Option<String>,
     pub(super) mod_path: String,
     pub(super) thumb_file: Option<String>,
     pub(super) enabled: bool,
@@ -75,22 +77,25 @@ pub(super) enum Imported {
     Already(LibraryMod),
 }
 
-/// Whether two files hold the same bytes.
-fn same_file(a: &Path, b: &Path) -> std::io::Result<bool> {
-    let (a, b) = (fs::File::open(a)?, fs::File::open(b)?);
-    if a.metadata()?.len() != b.metadata()?.len() {
-        return Ok(false);
+/// Recheck a candidate on disk before reusing its id, cover and preferences. Older libraries
+/// acquire a digest lazily, without hashing every archive at startup.
+fn existing(app: &SharedApp, mods: &mut [LibraryMod], size: u64, digest: &str) -> Result<Option<LibraryMod>> {
+    let Some(i) = mods.iter().position(|m| {
+        let path = Path::new(&m.mod_path);
+        path.metadata().is_ok_and(|f| f.len() == size) && sha256_file(path).is_ok_and(|actual| actual == digest)
+    }) else {
+        return Ok(None);
+    };
+    if mods[i].file_size != size || mods[i].archive_sha256.as_deref().is_some_and(|known| known != digest) {
+        // Do not silently inherit an enabled mod's preferences for externally substituted bytes.
+        app.forget_conditions(&mods[i]);
+        bail!("Este pacote já existe como “{}”, mas foi alterado fora do SkinLabs. Revise a biblioteca.", mods[i].name);
     }
-    let (mut a, mut b) = (BufReader::with_capacity(1 << 20, a), BufReader::with_capacity(1 << 20, b));
-    loop {
-        let (x, y) = (a.fill_buf()?, b.fill_buf()?);
-        let n = x.len().min(y.len());
-        if n == 0 || x[..n] != y[..n] {
-            return Ok(x.is_empty() && y.is_empty());
-        }
-        a.consume(n);
-        b.consume(n);
+    if mods[i].archive_sha256.is_none() {
+        mods[i].archive_sha256 = Some(digest.to_owned());
+        app.save_library(mods)?;
     }
+    Ok(Some(mods[i].clone()))
 }
 
 /// The library id a mod named `raw` gets (before it is made unique).
@@ -118,15 +123,16 @@ pub(super) fn add_mod(app: &SharedApp, path: &Path, copy: bool, enabled: bool) -
     if !path.is_file() {
         bail!("file not found: {}", path.display());
     }
-    let library = app.mods.lock().unwrap().clone();
-    if let Some(m) = library.into_iter().find(|m| same_file(Path::new(&m.mod_path), path).unwrap_or(false)) {
-        return Ok(Imported::Already(m));
-    }
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
     if ext != "fantome" && ext != "modpkg" {
         bail!("only .fantome and .modpkg files are supported");
     }
 
+    let size = path.metadata()?.len();
+    let digest = sha256_file(path)?;
+    if let Some(m) = existing(app, &mut app.mods.lock().unwrap(), size, &digest)? {
+        return Ok(Imported::Already(m));
+    }
     let mut loaded = load_mod(path).with_context(|| format!("failed to parse {}", path.display()))?;
     let game_dir = app.settings.lock().unwrap().game_dir.clone();
     let index = GameIndex::build(Path::new(&game_dir)).ok();
@@ -140,6 +146,12 @@ pub(super) fn add_mod(app: &SharedApp, path: &Path, copy: bool, enabled: bool) -
             .to_string();
 
     let mut mods = app.mods.lock().unwrap();
+    // Another import may have finished during parsing. New entries always have a digest.
+    if mods.iter().any(|m| m.archive_sha256.as_ref() == Some(&digest)) {
+        if let Some(m) = existing(app, &mut mods, size, &digest)? {
+            return Ok(Imported::Already(m));
+        }
+    }
     let base = sanitize_id(&loaded.meta.name);
     let taken = |id: &String| mods.iter().any(|m| m.id == *id);
     let id = std::iter::once(base.clone())
@@ -151,9 +163,14 @@ pub(super) fn add_mod(app: &SharedApp, path: &Path, copy: bool, enabled: bool) -
     fs::create_dir_all(app.thumbs_dir())?;
     let mod_path = if copy {
         let dest = app.mods_dir().join(format!("{id}.{ext}"));
-        fs::copy(path, &dest)?;
+        crate::files::replace_via_temp(&dest, |tmp| {
+            fs::copy(path, tmp)?;
+            anyhow::ensure!(sha256_file(tmp)? == digest, "O pacote mudou durante a importação.");
+            Ok(())
+        })?;
         dest
     } else {
+        anyhow::ensure!(sha256_file(path)? == digest, "O pacote mudou durante a importação.");
         fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
     };
     let picture = extract_mod_preview(&loaded, champion.is_some() || category == "skin");
@@ -172,6 +189,7 @@ pub(super) fn add_mod(app: &SharedApp, path: &Path, copy: bool, enabled: bool) -
         skin_id: parts.skin_bins.iter().map(|b| b.skin_id).min().unwrap_or(0),
         format: loaded.meta.format.clone(),
         file_size: loaded.archive_size,
+        archive_sha256: Some(digest),
         mod_path: mod_path.to_string_lossy().into_owned(),
         thumb_file,
         enabled,
@@ -221,6 +239,12 @@ pub(super) fn replace_mod(app: &SharedApp, old: &str, new: &str) -> Result<bool>
         bail!(LEAGUE_RUNS);
     }
     let m = &mut mods[at];
+    let actual = sha256_file(Path::new(&m.mod_path))?;
+    anyhow::ensure!(
+        m.archive_sha256.as_ref().is_none_or(|expected| *expected == actual),
+        "O pacote de substituição mudou. Importe-o novamente."
+    );
+    m.archive_sha256 = Some(actual);
     m.name = was.name;
     m.category = was.category;
     m.enabled = was.enabled;

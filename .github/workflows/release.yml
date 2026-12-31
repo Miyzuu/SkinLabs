@@ -32,10 +32,14 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target\release\magnolia.exe SkinLabs.exe
           Copy-Item SkinLabs.exe SkinLabs-Instalador.exe
-      - name: It asks for an administrator, and opens
+      - name: The app opens with the caller's privileges
         shell: pwsh
         run: |
-          if (-not (Select-String -Path SkinLabs.exe -Pattern 'level="requireAdministrator"' -Quiet)) { throw "no manifest" }
+          foreach ($file in "SkinLabs.exe", "SkinLabs-Instalador.exe") {
+            $binary = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path $file).Path))
+            if ($binary -notmatch 'requestedExecutionLevel level="asInvoker" uiAccess="false"' -or
+                $binary -match 'level="(requireAdministrator|highestAvailable)"') { throw "unexpected manifest in $file" }
+          }
           $app = Start-Process .\SkinLabs.exe -PassThru
           Start-Sleep 12
           if ($app.HasExited) { throw "closed by itself: $($app.ExitCode)" }

@@ -32,7 +32,6 @@ fn main() {
         _ => {}
     }
     log_crashes(log::path(&state_dir));
-    setup::note_version();
     let webview = wry::webview_version().unwrap_or_else(|e| format!("not found ({e})"));
     log::info(format!(
         "SkinLabs {} started, engine Magnolia {}, WebView2 {webview}",

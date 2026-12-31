@@ -110,7 +110,7 @@ window.setup = {
     el('bar').style.width = '100%';
     const added = task === 'install';
     el('doneTitle').textContent = added ? 'Tudo pronto' : 'SkinLabs removido';
-    el('doneText').textContent = added ? `SkinLabs ${version} instalado. O Windows pede permissão de administrador ao abrir.` : 'O jogo está como antes.';
+    el('doneText').textContent = added ? `SkinLabs ${version} instalado. Você já pode abrir o aplicativo.` : 'O jogo está como antes.';
     el('open').hidden = !added;
     setTimeout(() => { show('finished'); (added ? el('open') : document.querySelector('#finished [data-ask]')).focus(); }, 500);
   },

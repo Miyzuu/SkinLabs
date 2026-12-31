@@ -4,10 +4,13 @@
 
 use crate::win32::{style_frame, tint_glass, wide};
 use anyhow::{bail, ensure, Context, Result};
-use magnolia::log;
+use magnolia::ui::installation::{
+    download_installed_update, folder, installed_dir, installed_exe, run_as_admin, system_dir, APP, KEY,
+};
 use std::env::current_exe;
 use std::fs::{self, File};
 use std::io;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,21 +19,20 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Theme, WindowBuilder};
-use windows::core::{Interface, GUID, PCWSTR};
-use windows::Win32::Foundation::HANDLE;
+use windows::core::{Interface, PCWSTR};
+use windows::Win32::Storage::FileSystem::{MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_DELAY_UNTIL_REBOOT};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_ProgramFiles, FOLDERID_Programs, FOLDERID_PublicDesktop,
-    IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT,
+    IShellLinkW, IsUserAnAdmin, ShellLink,
 };
 use wry::{WebContext, WebViewBuilder};
 
-const APP: &str = "SkinLabs.exe";
-/// What Windows lists in its installed apps.
-const KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SkinLabs";
+/// The way out when the files of the game are not those the backups are for.
+const REPAIR: &str = "Repare o LoL no Riot Client, abra o SkinLabs e use Saúde do jogo › Já reparei o LoL.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Task {
@@ -48,6 +50,14 @@ enum Message {
 /// Install or uninstall when this start is for that. Whether it was.
 pub fn run() -> bool {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg.starts_with("--machine-")) {
+        // Never fall through to the app, even on malformed helper arguments.
+        if let Err(error) = machine(&args) {
+            eprintln!("{error:#}");
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
     let named =
         current_exe().ok().and_then(|exe| Some(exe.file_stem()?.to_str()?.to_lowercase().contains("instalador")));
     let task = match args.first().map(String::as_str) {
@@ -60,7 +70,7 @@ pub fn run() -> bool {
     }
     let done = match task {
         Task::Install => default_dir().and_then(|dir| install(&dir, true, |_| {})).map(drop),
-        Task::Uninstall => uninstall(false, |_| {}).and_then(|()| delete_files()),
+        Task::Uninstall => uninstall(false, |_| {}),
     };
     if let Err(e) = &done {
         eprintln!("{e:#}");
@@ -68,36 +78,132 @@ pub fn run() -> bool {
     std::process::exit(i32::from(done.is_err()))
 }
 
-/// The version of an installed app changes with every update.
-pub fn note_version() {
-    if installed_dir().is_some_and(|dir| current_exe().is_ok_and(|exe| exe.parent() == Some(&dir))) {
-        if let Err(e) = write("DisplayVersion", magnolia::ui::VERSION) {
-            log::warn(format!("the version in the installed apps of Windows is not up to date: {e:#}"));
+fn validate_dir(dir: &Path) -> Result<()> {
+    use std::path::{Component, Prefix};
+    let mut parts = dir.components();
+    ensure!(
+        matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+            && parts.next() == Some(Component::RootDir)
+            && parts.all(|part| matches!(part, Component::Normal(_)))
+            && dir.file_name().is_some_and(|name| name.eq_ignore_ascii_case("SkinLabs")),
+        "Escolha uma pasta local para o SkinLabs."
+    );
+    ensure!(!dir.to_string_lossy().contains(['%', '"', '\r', '\n']), "O caminho da pasta não pode ter % nem aspas.");
+    for part in dir.ancestors() {
+        match part.symlink_metadata() {
+            Ok(info) => ensure!(
+                info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0,
+                "Escolha uma pasta sem links ou junções."
+            ),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
         }
     }
+    Ok(())
 }
 
 fn install(dir: &Path, at_hand: bool, step: impl Fn(&str)) -> Result<PathBuf> {
-    ensure!(dir.is_absolute() && dir.parent().is_some(), "Escolha uma pasta, não um disco inteiro.");
-    // Both would change the command that deletes the files (`delete_files`).
-    ensure!(!dir.to_string_lossy().contains(['%', '"']), "O caminho da pasta não pode ter % nem aspas.");
+    validate_dir(dir)?;
     not_running()?;
-    step("Copiando o aplicativo…");
-    fs::create_dir_all(dir).with_context(|| format!("Não foi possível criar a pasta {}", dir.display()))?;
-    let (exe, new) = (dir.join(APP), dir.join("SkinLabs.new"));
-    // Not `fs::copy`: it takes along the mark of a downloaded file, and Windows would warn at every start.
-    let copied = io::copy(&mut File::open(current_exe()?)?, &mut File::create(&new)?);
-    copied.context("Não foi possível copiar o aplicativo")?;
-    fs::rename(&new, &exe).context("Não foi possível trocar o aplicativo antigo")?;
+    step("Copiando o aplicativo e registrando no Windows…");
+    run_as_admin(&current_exe()?, &format!(r#"--machine-install "{}""#, dir.display()))?;
+    let exe = dir.join(APP);
     step("Criando os atalhos…");
     shortcut(&exe, &start_menu()?)?;
-    let _ = fs::remove_file(old_link()?);
     if at_hand {
         for link in links_at_hand()? {
             shortcut(&exe, &link)?;
         }
     }
-    step("Registrando no Windows…");
+    Ok(exe)
+}
+
+// Only the machine-wide files and HKLM belong here. No WebView, user library, game files or relaunch.
+fn machine(args: &[String]) -> Result<()> {
+    // SAFETY: queries the current token without arguments.
+    ensure!(unsafe { IsUserAnAdmin() }.as_bool(), "O Windows não autorizou a operação.");
+    let exe = current_exe()?;
+    match args {
+        [task, dir] if task == "--machine-install" => {
+            ensure!(
+                exe.file_stem().is_some_and(|name| name.to_string_lossy().to_lowercase().contains("instalador")),
+                "Use o instalador."
+            );
+            not_running()?;
+            let dir = Path::new(dir);
+            validate_dir(dir)?;
+            install_files(dir)
+        }
+        [task, version] if task == "--machine-update" && installed_exe(&exe) => {
+            validate_dir(exe.parent().context("Pasta inválida.")?)?;
+            let old = exe.with_extension("old");
+            let _ = fs::remove_file(&old);
+            stage(
+                &exe,
+                |file| download_installed_update(version, file),
+                |new| {
+                    fs::rename(&exe, &old)?;
+                    if let Err(error) = fs::rename(new, &exe) {
+                        fs::rename(&old, &exe).context("Não foi possível restaurar a versão anterior.")?;
+                        return Err(error.into());
+                    }
+                    Ok(())
+                },
+            )?;
+            write("DisplayVersion", version)
+        }
+        [task] if task == "--machine-uninstall" && installed_exe(&exe) => {
+            not_running()?;
+            validate_dir(exe.parent().context("Pasta inválida.")?)?;
+            // A running exe can't be deleted, but it can be renamed: a new installation finds no exe in its way.
+            let gone = exe.with_extension(format!("{}.old", std::process::id()));
+            fs::rename(&exe, &gone).context("Não foi possível remover o aplicativo.")?;
+            let key = wide(KEY);
+            // SAFETY: the name ends with 0 and outlives the call.
+            if let Err(error) = unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, PCWSTR(key.as_ptr())) }.ok() {
+                fs::rename(&gone, &exe).context("Não foi possível desfazer a remoção.")?;
+                return Err(error.into());
+            }
+            let _ = old_link().map(fs::remove_file);
+            // It is uninstalled by now: what is left is only a file nobody uses.
+            if let Err(error) = delete_files(&gone) {
+                eprintln!("{error:#}");
+            }
+            Ok(())
+        }
+        _ => bail!("Operação de instalação inválida."),
+    }
+}
+
+fn stage(
+    exe: &Path,
+    fill: impl FnOnce(&mut File) -> Result<()>,
+    replace: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let new = exe.with_extension(format!("{}.new", std::process::id()));
+    let mut file = File::options().read(true).write(true).create_new(true).share_mode(0).open(&new)?;
+    let result = fill(&mut file);
+    drop(file);
+    let done = result.and_then(|()| replace(&new));
+    if done.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    done
+}
+
+fn install_files(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir).with_context(|| format!("Não foi possível criar a pasta {}", dir.display()))?;
+    let exe = dir.join(APP);
+    ensure!(!exe.try_exists()? || installed_exe(&exe), "Já existe um executável nesta pasta.");
+    stage(
+        &exe,
+        |file| {
+            io::copy(&mut File::open(current_exe()?)?, file)?;
+            Ok(())
+        },
+        |new| fs::rename(new, &exe).context("Não foi possível trocar o aplicativo antigo"),
+    )?;
+    let _ = fs::remove_file(old_link()?);
     let path = exe.display().to_string();
     for (name, value) in [
         ("DisplayName", "SkinLabs"),
@@ -111,47 +217,68 @@ fn install(dir: &Path, at_hand: bool, step: impl Fn(&str)) -> Result<PathBuf> {
     ] {
         write(name, value)?;
     }
-    Ok(exe)
+    Ok(())
 }
 
 /// Undo what the app did to the game and its client, then [`install`]. The files go at the very end
 /// ([`delete_files`]): this is one of them.
 fn uninstall(library: bool, step: impl Fn(&str)) -> Result<()> {
     not_running()?;
-    let dir = installed_dir().context("O SkinLabs não está instalado neste computador.")?;
-    ensure!(current_exe()?.parent() == Some(&dir), "Remova pelos aplicativos instalados do Windows.");
+    ensure!(installed_exe(&current_exe()?), "Remova pelos aplicativos instalados do Windows.");
     let state = magnolia::state_dir();
     step("Devolvendo os arquivos do jogo…");
-    magnolia::apply::state::restore_all(&state)
-        .context("Os arquivos originais do jogo não puderam ser devolvidos. Nada foi removido")?;
+    magnolia::apply::state::restore_all(&state).with_context(|| {
+        format!("Os arquivos originais do jogo não puderam ser devolvidos. Nada foi removido. {REPAIR}")
+    })?;
+    ensure_no_quarantine(&state)?;
     step("Desligando os plugins do cliente…");
     magnolia::ui::leave_client(&state)?;
-    step("Removendo os atalhos…");
+    step("Removendo o aplicativo e os atalhos…");
+    run_as_admin(&current_exe()?, "--machine-uninstall")?;
     for link in links_at_hand()?.into_iter().chain([start_menu()?, old_link()?]) {
         let _ = fs::remove_file(link);
     }
     let _ = fs::remove_dir_all(crate::window::webview_dir());
     if library && state.is_dir() {
         step("Apagando a biblioteca…");
+        ensure_no_quarantine(&state)?;
         fs::remove_dir_all(&state).context("Parte da biblioteca não pôde ser apagada")?;
     }
-    let key = wide(KEY);
-    // SAFETY: the name ends with 0 and outlives the call.
-    unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, PCWSTR(key.as_ptr())) }.ok()?;
     Ok(())
 }
 
-/// Delete the installed files once this process, which runs one of them, has ended. Only what is ours: the folder
-/// stays if there is anything else in it.
-fn delete_files() -> Result<()> {
-    let exe = current_exe()?;
-    let dir = exe.parent().context("no folder")?.display();
+fn ensure_no_quarantine(state: &Path) -> Result<()> {
+    ensure!(
+        !state.join("quarantine.json").try_exists().context("Não foi possível verificar a quarentena.")?,
+        "Há backups em quarentena. A biblioteca e os backups foram preservados. {REPAIR}"
+    );
+    Ok(())
+}
+
+/// Delete `gone`, the exe as it was renamed, once the processes that run it have ended, or when Windows starts
+/// again if the window stays open for longer. Only what is ours: the folder stays if there is anything else in it.
+fn delete_files(gone: &Path) -> Result<()> {
+    let dir = gone.parent().context("no folder")?;
+    // In this order: the folder has to be empty by then.
+    for path in [gone, &dir.join("SkinLabs.old"), dir] {
+        let path = wide(&path.to_string_lossy());
+        // SAFETY: the name ends with 0 and outlives the call. A folder with files in it is left alone.
+        let _ = unsafe { MoveFileExW(PCWSTR(path.as_ptr()), PCWSTR::null(), MOVEFILE_DELAY_UNTIL_REBOOT) };
+    }
+    clean(gone)?;
+    Ok(())
+}
+
+fn clean(gone: &Path) -> Result<std::process::Child> {
+    let dir = gone.parent().context("no folder")?.display();
+    let gone = gone.display();
+    let system = system_dir()?;
     let line = format!(
-        r#"/S /C "ping -n 4 127.0.0.1 >nul & del /q "{dir}\{APP}" "{dir}\SkinLabs.old" & rd /s /q "{dir}\{APP}.WebView2" & rd "{dir}"""#
+        r#"/D /S /C "for /L %i in (1,1,120) do @if exist "{gone}" (ping.exe -n 2 127.0.0.1 >nul & del /q "{gone}" 2>nul) & if not exist "{gone}" (del /q "{dir}\SkinLabs.old" 2>nul & rd "{dir}" & exit)""#
     );
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    Command::new("cmd").raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW).spawn()?;
-    Ok(())
+    let cmd = system.join("cmd.exe");
+    Ok(Command::new(cmd).raw_arg(line).current_dir(system).creation_flags(CREATE_NO_WINDOW).spawn()?)
 }
 
 fn not_running() -> Result<()> {
@@ -159,16 +286,6 @@ fn not_running() -> Result<()> {
         bail!("O SkinLabs está aberto. Clique em Sair, no menu do perfil ou na bandeja, e tente de novo.");
     }
     Ok(())
-}
-
-fn folder(id: &GUID) -> Result<PathBuf> {
-    // SAFETY: Windows allocates the string, which is copied before it is freed.
-    unsafe {
-        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, HANDLE::default())?;
-        let copy = path.to_string();
-        CoTaskMemFree(Some(path.0 as *const _));
-        Ok(copy?.into())
-    }
 }
 
 fn default_dir() -> Result<PathBuf> {
@@ -218,25 +335,6 @@ fn write(name: &str, value: &str) -> Result<()> {
         )
     };
     done.ok().context("O Windows não deixou registrar o aplicativo")
-}
-
-fn installed_dir() -> Option<PathBuf> {
-    let (key, name) = (wide(KEY), wide("InstallLocation"));
-    let mut text = [0u16; 1024];
-    let mut bytes = std::mem::size_of_val(&text) as u32;
-    // SAFETY: the names end with 0, and `bytes` is the room in `text`.
-    let found = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            PCWSTR(key.as_ptr()),
-            PCWSTR(name.as_ptr()),
-            RRF_RT_REG_SZ,
-            None,
-            Some(text.as_mut_ptr().cast()),
-            Some(&mut bytes),
-        )
-    };
-    found.is_ok().then(|| String::from_utf16_lossy(&text[..(bytes as usize / 2).saturating_sub(1)]).into())
 }
 
 /// The folder chosen, with one of our own in it.
@@ -362,9 +460,6 @@ fn window(task: Task) -> ! {
                 }
                 let _ = webview.evaluate_script(&format!("setup.{what}({});", serde_json::json!(text)));
             }
-            Event::LoopDestroyed if task == Task::Uninstall && result.is_some() => {
-                let _ = delete_files();
-            }
             _ => {}
         }
     })
@@ -375,9 +470,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn failed_stage_and_orphan_quarantine_preserve_files() {
+        let dir = std::env::temp_dir().join(format!("skinlabs-setup-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let exe = dir.join(APP);
+        fs::write(&exe, "previous").unwrap();
+        assert!(stage(&exe, |_| bail!("failed verification"), |_| panic!("must not replace")).is_err());
+        assert_eq!(fs::read_to_string(&exe).unwrap(), "previous");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        ensure_no_quarantine(&dir).unwrap();
+        fs::write(dir.join("quarantine.json"), "unreadable manifest").unwrap();
+        assert!(ensure_no_quarantine(&dir).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_running_exe_is_renamed_and_deleted_once_it_ends() {
+        let dir = std::env::temp_dir().join(format!("skinlabs clean {}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (exe, gone) = (dir.join(APP), dir.join("SkinLabs.1.old"));
+        fs::copy(system_dir().unwrap().join("ping.exe"), &exe).unwrap();
+        let mut running =
+            Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        fs::rename(&exe, &gone).unwrap();
+        let mut cleaner = clean(&gone).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert!(gone.exists() && !exe.exists());
+        running.kill().unwrap();
+        running.wait().unwrap();
+        cleaner.wait().unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
     fn the_app_gets_a_folder_of_its_own() {
         assert_eq!(own_folder(r"D:\Jogos"), PathBuf::from(r"D:\Jogos\SkinLabs"));
         assert_eq!(own_folder(r" D:\skinlabs "), PathBuf::from(r"D:\skinlabs"));
+        assert!(validate_dir(Path::new(r"\\host\share\SkinLabs")).is_err());
+        assert!(validate_dir(Path::new(r"C:\other\..\SkinLabs")).is_err());
+        assert!(validate_dir(Path::new(r"C:\a%b\SkinLabs")).is_err());
         assert!(install(Path::new(r"C:\"), false, |_| {}).is_err());
         assert!(install(Path::new("relative"), false, |_| {}).is_err());
         assert!(install(Path::new(r"C:\a%b"), false, |_| {}).is_err());

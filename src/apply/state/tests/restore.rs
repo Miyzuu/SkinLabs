@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 fn restore_ok(game: &Path, wads: &[ReplacedWadBackup], slots: &[PatchedSlotBackup]) -> Vec<String> {
     let run = restore_records(game, wads, slots);
     assert!(run.failures.is_empty(), "{:?}", run.failures);
-    run.drop_obsolete();
+    run.drop_obsolete(None);
     run.warnings
 }
 
@@ -25,7 +25,7 @@ fn restore_writes_back_only_what_magnolia_wrote() {
     // Already stock -> untouched.
     let (stock, p_stock, orig_s, _) = fk.patched("B.wad.client", "m", true);
     write_at(&p_stock, stock.slot_offset, &orig_s);
-    // Game updated the slot (new bytes, new checksum in the TOC) -> skipped, left alone, backup dropped.
+    // Game updated the slot (new bytes, new checksum in the TOC) -> skipped, left alone, backup kept.
     let (changed, p_changed, _, _) = fk.patched("C.wad.client", "m", true);
     write_at(&p_changed, changed.slot_offset, b"NEW-PATCH-BYTES17");
     write_at(&p_changed, (V3_HEADER_LEN + 32 + 24) as u64, &0xdead_beefu64.to_le_bytes());
@@ -33,27 +33,26 @@ fn restore_writes_back_only_what_magnolia_wrote() {
     let (short, p_short, _, _) = fk.patched("D.wad.client", "m", true);
     let (small, _) = fake_wad(&[(1, vec![1])]);
     fs::write(&p_short, &small).unwrap();
-    // Legacy record (no written hash): restored when the TOC still has the slot ...
-    let (legacy_ok, p_legacy_ok, orig_l, _) = fk.patched("E.wad.client", "m", false);
+    // Legacy records cannot verify the written bytes even if the TOC still has the slot.
+    let (legacy, p_legacy, _, written_l) = fk.patched("E.wad.client", "m", false);
     // ... skipped when the WAD layout changed.
     let (legacy_moved, p_legacy_moved, _, _) = fk.patched("F.wad.client", "m", false);
     let (relaid, _) = fake_wad(&[(9, b"x".repeat(60))]);
     fs::write(&p_legacy_moved, relaid).unwrap();
 
-    let all = vec![ours.clone(), stock.clone(), changed.clone(), short, legacy_ok.clone(), legacy_moved];
-    let warnings = restore_ok(&fk.game, &[], &all);
+    let all = vec![ours.clone(), stock.clone(), changed.clone(), short, legacy.clone(), legacy_moved];
+    let run = restore_records(&fk.game, &[], &all);
+    run.drop_obsolete(None);
+    assert_eq!(run.keep_slots, [false, false, true, true, true, true]);
     assert_eq!(slot_now(&p_ours, &ours), orig);
     assert_eq!(slot_now(&p_stock, &stock), orig_s);
     assert_eq!(slot_now(&p_changed, &changed), b"NEW-PATCH-BYTES17");
     assert_eq!(fs::read(&p_short).unwrap(), small);
-    assert_eq!(slot_now(&p_legacy_ok, &legacy_ok), orig_l);
+    assert_eq!(slot_now(&p_legacy, &legacy), written_l);
     assert_eq!(fs::read(&p_legacy_moved).unwrap().len(), V3_HEADER_LEN + 32 + 60);
-    assert_eq!(warnings.len(), 3, "{warnings:#?}");
-    assert!(warnings.iter().any(|w| w.contains("C.wad.client")));
-    assert!(warnings.iter().any(|w| w.contains("D.wad.client")));
-    assert!(warnings.iter().any(|w| w.contains("F.wad.client")));
-    // Every backup was handled and dropped.
-    assert_eq!(fs::read_dir(&fk.backups).unwrap().count(), 0);
+    assert_eq!(run.skipped.len(), 4);
+    assert_eq!(run.failures.len(), 4);
+    assert_eq!(fs::read_dir(&fk.backups).unwrap().count(), 4);
 }
 
 #[test]
@@ -130,28 +129,75 @@ fn restore_replaced_wads_checks_the_container_is_still_mounted() {
     let (changed, t_changed) = fk.replaced("Common.wad.client", "m");
     let (patched, _) = fake_wad(&[(12, b"new-patch-content".to_vec())]);
     fs::write(&t_changed, &patched).unwrap();
-    // Legacy record without built hash, built file still present -> verified through it.
+    // Legacy record without built hash, the built file might be a hard link to the target.
     let (mut legacy, t_legacy) = fk.replaced("Global.wad.client", "m");
     legacy.built_sha256.clear();
 
-    let warnings = restore_ok(&fk.game, &[ours.clone(), stock.clone(), changed.clone(), legacy.clone()], &[]);
+    let before = fs::read(&t_legacy).unwrap();
+    let run = restore_records(&fk.game, &[ours.clone(), stock.clone(), changed.clone(), legacy.clone()], &[]);
+    run.drop_obsolete(None);
+    assert_eq!(run.keep_wads, [false, false, true, true]);
     assert_eq!(sha256_file(&t_ours).unwrap(), ours.orig_sha256);
     assert_eq!(sha256_file(&t_stock).unwrap(), stock.orig_sha256);
     assert_eq!(fs::read(&t_changed).unwrap(), patched, "a WAD the game replaced must be left alone");
-    assert_eq!(sha256_file(&t_legacy).unwrap(), legacy.orig_sha256);
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("Common.wad.client") && warnings[0].contains("backup was dropped"));
-    assert_eq!(fs::read_dir(&fk.backups).unwrap().count(), 0);
-    assert_eq!(fs::read_dir(fk.state.join("built")).unwrap().count(), 0);
+    assert_eq!(fs::read(&t_legacy).unwrap(), before);
+    assert_eq!(run.failures.len(), 2);
+    assert_eq!(run.skipped.len(), 2);
+    assert_eq!(sha256_file(Path::new(&changed.backup_path)).unwrap(), changed.orig_sha256);
+    assert!(Path::new(&changed.built_wad_path).exists());
+    assert_eq!(fs::read_dir(&fk.backups).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(fk.state.join("built")).unwrap().count(), 2);
 
     // Legacy record whose built file is gone: cannot verify -> skipped.
     let (mut lost, t_lost) = fk.replaced("Shaders.wad.client", "m");
     lost.built_sha256.clear();
     fs::remove_file(&lost.built_wad_path).unwrap();
     let before = fs::read(&t_lost).unwrap();
-    let w = restore_ok(&fk.game, &[lost], &[]);
-    assert_eq!(w.len(), 1);
+    assert_eq!(restore_records(&fk.game, &[lost], &[]).keep_wads, [true]);
     assert_eq!(fs::read(&t_lost).unwrap(), before);
+}
+
+#[test]
+fn removing_one_mod_keeps_the_other_mods_shared_backup() {
+    let fk = Fake::new("shared_slot_removal");
+    let (a, path_a, original, _) = fk.patched("A.wad.client", "C:/mods/a.fantome", true);
+    let (mut b, path_b, _, written) = fk.patched("B.wad.client", "C:/mods/b.fantome", true);
+    b.backup_chunk_path = a.backup_chunk_path.clone();
+    let mut state = fk.state_of(&["a", "b"]);
+    state.patched_slots = vec![a.clone(), b.clone()];
+    let dir = fk.write_state(&state);
+
+    assert!(remove_mod(&dir, "C:/mods/a.fantome", "").unwrap().0);
+    assert_eq!(slot_now(&path_a, &a), original);
+    assert_eq!(slot_now(&path_b, &b), written);
+    assert!(Path::new(&b.backup_chunk_path).exists());
+    assert!(restore_all(&dir).unwrap().is_empty());
+    assert_eq!(slot_now(&path_b, &b), original);
+    assert!(!Path::new(&b.backup_chunk_path).exists());
+}
+
+#[test]
+fn failed_mount_keeps_shared_backup_and_container_until_retry() {
+    let fk = Fake::new("shared_wad_retry");
+    let (a, path_a) = fk.replaced("Audio.wad.client", "C:/mods/a.fantome");
+    let (mut b, path_b) = fk.replaced("UI.wad.client", "C:/mods/b.fantome");
+    b.backup_path = a.backup_path.clone();
+    b.built_wad_path = a.built_wad_path.clone();
+    // A directory at the target blocks reading and swapping this WAD only.
+    fs::remove_file(&path_b).unwrap();
+    fs::create_dir(&path_b).unwrap();
+    let mut state = fk.state_of(&["a", "b"]);
+    state.replaced_wads = vec![a.clone(), b.clone()];
+    let dir = fk.write_state(&state);
+
+    assert!(restore_all(&dir).is_err());
+    assert_eq!(sha256_file(&path_a).unwrap(), a.orig_sha256);
+    assert_eq!(load_state(&dir).unwrap().unwrap().replaced_wads.len(), 1);
+    assert!(Path::new(&b.backup_path).exists() && Path::new(&b.built_wad_path).exists());
+    fs::remove_dir(&path_b).unwrap();
+    assert!(restore_all(&dir).unwrap().is_empty());
+    assert_eq!(sha256_file(&path_b).unwrap(), b.orig_sha256);
+    assert!(!Path::new(&b.backup_path).exists() && !Path::new(&b.built_wad_path).exists());
 }
 
 #[test]
@@ -159,7 +205,7 @@ fn restore_and_remove_end_to_end_on_a_fake_install() {
     let fk = Fake::new("restore_e2e");
     let (slot_a, p_a, orig_a, _) = fk.patched("A.wad.client", "C:/mods/a.fantome", true);
     let (wad_a, t_a) = fk.replaced("Audio.wad.client", "C:/mods/a.fantome");
-    let (slot_b, p_b, _, written_b) = fk.patched("B.wad.client", "C:/mods/b.fantome", true);
+    let (slot_b, p_b, orig_b, written_b) = fk.patched("B.wad.client", "C:/mods/b.fantome", true);
     let mut st = fk.state_of(&["a", "b"]);
     for m in &mut st.applied_mods {
         m.mod_name = "Same Name".into();
@@ -190,13 +236,18 @@ fn restore_and_remove_end_to_end_on_a_fake_install() {
     assert_eq!(left[0].mod_path, "C:/mods/b.fantome");
     assert!(read_applied_records(&sd).is_empty());
 
-    // The game updates B's slot (bytes and TOC checksum), then a full restore: skipped with a
-    // warning, state removed.
+    // An external edit remains pending across reloads.
     write_at(&p_b, slot_b.slot_offset, b"GAME-UPDATE-BYTES");
     write_at(&p_b, (V3_HEADER_LEN + 32 + 24) as u64, &0xdead_beefu64.to_le_bytes());
-    let warnings = restore_all(&sd).unwrap();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert_eq!(slot_now(&p_b, &slot_b), b"GAME-UPDATE-BYTES");
+    for _ in 0..2 {
+        assert!(restore_all(&sd).unwrap_err().to_string().contains("B.wad.client"));
+        assert_eq!(slot_now(&p_b, &slot_b), b"GAME-UPDATE-BYTES");
+        let pending = load_state(&sd).unwrap().unwrap();
+        assert_eq!(pending.patched_slots.len(), 1);
+        assert_eq!(fs::read(&pending.patched_slots[0].backup_chunk_path).unwrap(), orig_b);
+    }
+    write_at(&p_b, slot_b.slot_offset, &orig_b);
+    assert!(restore_all(&sd).unwrap().is_empty());
     assert!(!sd.join("active_state.json").exists());
 }
 
@@ -320,7 +371,7 @@ fn missing_mount_with_a_valid_backup_is_restored() {
     let run = restore_records(&fk.game, std::slice::from_ref(&rw), &[]);
     assert_eq!(run.failures.len(), 1, "{:?}", run.warnings);
     assert!(run.keep_wads[0]);
-    run.drop_obsolete();
+    run.drop_obsolete(None);
     assert!(Path::new(&rw.backup_path).exists() && Path::new(&rw.built_wad_path).exists());
     assert!(!target.exists());
 }
@@ -362,8 +413,7 @@ fn container_over_a_patched_wad_restores_to_stock() {
     }
 }
 
-/// A piggyback recorded in the state whose write failed, never happened or was interrupted keeps the
-/// mount restorable.
+/// Only a previously recorded container hash proves the last write never happened.
 #[test]
 fn piggyback_recorded_but_not_written_stays_restorable() {
     let fk = Fake::new("piggyback_unwritten");
@@ -379,28 +429,27 @@ fn piggyback_recorded_but_not_written_stays_restorable() {
     let len = fs::metadata(&target).unwrap().len();
     rw.expect_rewrite("e".repeat(64));
     write_at(&target, len - 4, b"TORN");
-    let w = restore_ok(&fk.game, std::slice::from_ref(&rw), &[]);
-    assert!(w.is_empty(), "{w:?}");
-    assert_eq!(sha256_file(&target).unwrap(), rw.orig_sha256);
+    let before = fs::read(&target).unwrap();
+    assert_eq!(restore_records(&fk.game, &[rw], &[]).keep_wads, [true]);
+    assert_eq!(fs::read(&target).unwrap(), before);
 }
 
-/// A half-written slot in a WAD whose layout is unchanged is restored from its backup.
+/// An unchanged layout cannot distinguish a torn write from an external edit.
 #[test]
-fn torn_slot_write_is_restored() {
+fn unverified_slot_bytes_are_preserved() {
     let fk = Fake::new("torn_slot");
     let (ps, path, orig, written) = fk.patched("T.wad.client", "m", true);
     let mut torn = orig.clone();
     torn[..8].copy_from_slice(&written[..8]);
     write_at(&path, ps.slot_offset, &torn);
-    let w = restore_ok(&fk.game, &[], std::slice::from_ref(&ps));
-    assert!(w.is_empty(), "{w:?}");
-    assert_eq!(slot_now(&path, &ps), orig);
-    assert!(!Path::new(&ps.backup_chunk_path).exists());
-    // A state that did not record the layout cannot tell: left alone.
-    let (mut ps, path, _, _) = fk.patched("U.wad.client", "m", true);
-    ps.wad_layout.clear();
-    write_at(&path, ps.slot_offset, &torn);
-    assert_eq!(restore_ok(&fk.game, &[], std::slice::from_ref(&ps)).len(), 1);
+    assert_eq!(restore_records(&fk.game, &[], std::slice::from_ref(&ps)).keep_slots, [true]);
+    assert_eq!(slot_now(&path, &ps), torn);
+    assert_eq!(fs::read(&ps.backup_chunk_path).unwrap(), orig);
+    // Even matching written bytes cannot authorize a write into a different version.
+    write_at(&path, ps.slot_offset, &written);
+    write_at(&path, (V3_HEADER_LEN + 32 + 24) as u64, &0xdead_beefu64.to_le_bytes());
+    assert_eq!(restore_records(&fk.game, &[], std::slice::from_ref(&ps)).keep_slots, [true]);
+    assert_eq!(slot_now(&path, &ps), written);
 }
 
 /// One bad backup does not stop the restore: the others are restored, the bad one

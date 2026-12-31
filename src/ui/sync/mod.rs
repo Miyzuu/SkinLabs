@@ -81,12 +81,23 @@ struct Sync<'a> {
     before: HashSet<String>,
 }
 
+// A failed removal during reconciliation also needs a verified recovery before another pass.
+fn recovered<T>(app: &SharedApp, result: Result<T>) -> Result<T> {
+    if result.is_err() || super::integrity::quarantined(&app.state_dir) {
+        super::jobs::pause_after_failed_restore(app);
+    }
+    let value = result?;
+    super::integrity::ensure_applicable(app)?;
+    Ok(value)
+}
+
 /// One pass: what is turned on goes into the game, the rest leaves it. Returns the success message;
 /// mods that can't stay are turned off and `report` says why. `Err`: nothing could be decided, or the
 /// files can't be changed.
 pub(super) fn reconcile_once(app: &SharedApp, report: &mut Report) -> Result<String> {
     anyhow::ensure!(app.allow_game_writes, "Aplicação desativada por segurança.");
     let _files = app.files_alone();
+    anyhow::ensure!(!super::client::stopped(app), "Mods pausados. Consulte Saúde do jogo no SkinLabs.");
     if is_league_running() {
         keep_switches_honest(app);
         bail!(Plain(LEAGUE_RUNS.into()));
@@ -105,7 +116,7 @@ pub(super) fn reconcile_once(app: &SharedApp, report: &mut Report) -> Result<Str
     }
     let step = |s: &str| app.job.lock().unwrap().step = s.to_string();
     let restore = |report: &mut Report| -> Result<()> {
-        for w in restore_all(&app.state_dir)? {
+        for w in recovered(app, restore_all(&app.state_dir))? {
             push_unique(&mut report.warnings, w);
         }
         *app.patch_notice.lock().unwrap() = None;
@@ -323,7 +334,7 @@ impl Sync<'_> {
     fn remove(&self, gone: &[AppliedModEntry], report: &mut Report) -> Result<bool> {
         for rem in gone {
             self.step(format!("Removing {}…", rem.mod_name));
-            let (clean, ws) = remove_mod(&self.app.state_dir, &rem.mod_path, &rem.mod_name)?;
+            let (clean, ws) = recovered(self.app, remove_mod(&self.app.state_dir, &rem.mod_path, &rem.mod_name))?;
             for w in ws {
                 push_unique(&mut report.warnings, w);
             }
@@ -388,7 +399,7 @@ impl Sync<'_> {
                     let mut change = || -> Result<Vec<Failed>> {
                         if !read_active_mods(&self.app.state_dir).is_empty() {
                             self.step("Restoring stock files…".into());
-                            for w in restore_all(&self.app.state_dir)? {
+                            for w in recovered(self.app, restore_all(&self.app.state_dir))? {
                                 push_unique(&mut report.warnings, w);
                             }
                             self.app.clear_mod_notes();
@@ -420,6 +431,7 @@ impl Sync<'_> {
         let mut applier = Applier::new(self.catalog, self.game_dir, &self.app.state_dir, &self.settings.locale, false)?;
         let mut failed: Vec<Failed> = Vec::new();
         for (i, (plan, m)) in solution.plans.iter().zip(planned).enumerate() {
+            anyhow::ensure!(!super::client::stopped(self.app), "Mods pausados. Consulte Saúde do jogo no SkinLabs.");
             self.step(match planned.len() {
                 1 => format!("Adding {}…", plan.mod_name),
                 n => format!("Adding {} ({}/{n})…", plan.mod_name, i + 1),

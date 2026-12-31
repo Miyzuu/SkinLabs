@@ -20,9 +20,6 @@ pub(super) struct UiSettings {
     /// (`planning::prepare`). On by default; off, such a mod is refused.
     #[serde(default = "on")]
     pub(super) allow_reduced_textures: bool,
-    /// Stop the patcher when the app closes ([`super::close`]). Off, the mods stay in the game.
-    #[serde(default = "on")]
-    pub(super) stop_on_close: bool,
     /// Local to this installation, independent of the appearance synced via Drive.
     #[serde(default)]
     pub(super) tutorial_seen: bool,
@@ -62,7 +59,6 @@ impl Default for UiSettings {
             locale,
             disabled_modes: None,
             allow_reduced_textures: on(),
-            stop_on_close: on(),
             tutorial_seen: false,
             look: Look::default(),
         }
@@ -183,9 +179,6 @@ pub(super) fn change_settings(app: &SharedApp, body: &serde_json::Value) -> Resu
     if let Some(allow) = body.get("allow_reduced_textures").and_then(|x| x.as_bool()) {
         reduce_changed = s.allow_reduced_textures != allow;
         s.allow_reduced_textures = allow;
-    }
-    if let Some(stop) = body.get("stop_on_close").and_then(|x| x.as_bool()) {
-        s.stop_on_close = stop;
     }
     let _ = app.save_settings(&s);
     if modes_changed {

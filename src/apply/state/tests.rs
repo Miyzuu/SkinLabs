@@ -16,7 +16,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use support::*;
 
+mod history_events;
 mod joined;
+mod quarantine;
 mod restore;
 mod shaders;
 pub(crate) mod shared;

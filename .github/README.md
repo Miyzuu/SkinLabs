@@ -32,7 +32,7 @@ cargo test
 node --test plugin/test.mjs
 ```
 
-A versão `--release` sempre abre como administrador; a de desenvolvimento, não.
+O SkinLabs abre com as permissões do usuário. O Windows pode pedir autorização ao instalar, atualizar ou remover uma instalação do sistema e ao ligar ou desligar os plugins. Se o acesso aos arquivos do jogo for negado, confira as permissões da pasta antes de tentar novamente.
 
 Para publicar: mude `VERSION` em `src/ui/client.rs` e envie a tag `vX.Y.Z`. O GitHub testa, compila e publica o `SkinLabs.exe`.
 

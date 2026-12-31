@@ -26,6 +26,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 
+mod identity;
+mod incident_flow;
+mod recovery;
+
+#[path = "integrity_tests.rs"]
+mod integrity_tests;
+
 /// The local server only answers its own page: right Host, same Origin, launch token on API
 /// calls (thumbnails and the page itself excepted).
 #[test]
@@ -112,7 +119,6 @@ fn test_app(name: &str) -> (SharedApp, PathBuf) {
             locale: "fr_FR".into(),
             disabled_modes: Some(vec!["map453".into()]),
             allow_reduced_textures: false,
-            stop_on_close: true,
             tutorial_seen: false,
             look: Look::default(),
         }),
@@ -143,8 +149,8 @@ fn consent_blocks_actions_before_acceptance() {
     let (app, dir) = test_app("consent");
     let app = Arc::new(app);
     let marker = dir.join("consent.txt");
-    fs::write(&marker, "skinlabs-risk-v1").unwrap();
-    let consent = Consent::new(&app, "", false);
+    fs::write(&marker, "skinlabs-risk-v2").unwrap();
+    let consent = Consent::new(&app, "");
     assert!(!consent.accepted());
     for (path, payload) in [
         ("/api/look", serde_json::json!({"dark": false})),
@@ -157,7 +163,7 @@ fn consent_blocks_actions_before_acceptance() {
     }
     assert!(app.settings.lock().unwrap().look.dark);
     assert!(!app.job.lock().unwrap().running);
-    assert_eq!(fs::read_to_string(marker).unwrap(), "skinlabs-risk-v1");
+    assert_eq!(fs::read_to_string(marker).unwrap(), "skinlabs-risk-v2");
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -291,14 +297,10 @@ fn reduced_texture_setting_is_saved_and_resyncs() {
     );
     assert_eq!(saved.disabled_modes, Some(vec!["map453".to_string()]));
 
-    // Closing stops the patcher unless the user turned that off.
-    assert!(saved.stop_on_close);
-    change_settings(&app, &serde_json::json!({"stop_on_close": false})).unwrap();
-    assert_eq!(page_state(&app)["settings"]["stop_on_close"], false);
-    let off: UiSettings = serde_json::from_slice(&fs::read(dir.join("ui_settings.json")).unwrap()).unwrap();
-    assert!(!off.stop_on_close && off.allow_reduced_textures);
-    let old: UiSettings = serde_json::from_str(r#"{"game_dir":"C:/x","locale":"fr_FR"}"#).unwrap();
-    assert!(old.stop_on_close, "settings of older versions");
+    // Older settings cannot opt out of restoration.
+    let old: UiSettings =
+        serde_json::from_str(r#"{"game_dir":"C:/x","locale":"fr_FR","stop_on_close":false}"#).unwrap();
+    assert!(serde_json::to_value(old).unwrap().get("stop_on_close").is_none());
 
     // Patcher on: only a change re-syncs, either way.
     *app.patcher_active.lock().unwrap() = true;
@@ -318,9 +320,6 @@ fn page_has_the_reduced_texture_toggle() {
     assert!(INDEX_HTML.contains("Diminuir a qualidade das texturas quando um mod não couber"));
     assert!(APP_JS.contains("getElementById('reduceTextures').checked = !!state.settings.allow_reduced_textures"));
     assert!(APP_JS.contains("allow_reduced_textures: document.getElementById('reduceTextures').checked"));
-    assert_eq!(INDEX_HTML.matches(r#"id="stopOnClose""#).count(), 1);
-    assert!(APP_JS.contains("getElementById('stopOnClose').checked = !!state.settings.stop_on_close"));
-    assert!(APP_JS.contains("stop_on_close: document.getElementById('stopOnClose').checked"));
 }
 
 /// The dialog of a new version has all the page fills in.
@@ -596,7 +595,6 @@ fn app_with(name: &str, s: &Applied) -> (Arc<SharedApp>, PathBuf) {
         locale: "fr_FR".into(),
         disabled_modes: None,
         allow_reduced_textures: false,
-        stop_on_close: true,
         tutorial_seen: false,
         look: Look::default(),
     });
@@ -615,6 +613,7 @@ fn library_mod(id: &str, path: &Path, enabled: bool) -> LibraryMod {
         skin_id: 0,
         format: "fantome".into(),
         file_size: 1,
+        archive_sha256: None,
         mod_path: path.to_string_lossy().into_owned(),
         thumb_file: None,
         enabled,
@@ -919,77 +918,24 @@ fn finished(app: &SharedApp) -> JobStatus {
     panic!("the job never ended");
 }
 
-/// The Riot client repaired the game while a mod was applied: the next sync puts the mod back.
 #[test]
-fn a_sync_after_a_repair_applies_the_mods_again() {
-    let s = Applied::new("for_app_repair");
-    let (app, dir) = app_with("repair", &s);
-    s.repair();
-    assert!(!s.shown());
-    trigger_reconcile(app.clone());
-    let job = finished(&app);
-    assert!(s.shown(), "{job:?}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-/// The Riot client took the mods out: the page says so, and they go in again, but only once the League client
-/// is done with its look at the files, no match runs, and nothing else holds the files.
-#[test]
-fn mods_the_riot_client_took_out_go_in_again() {
-    use std::os::windows::fs::OpenOptionsExt;
+fn a_repair_never_reapplies_mods() {
     let s = Applied::new("for_app_taken_out");
     let (app, dir) = app_with("taken_out", &s);
     let mut watcher = Watcher::default();
-    let page = || {
-        let p = page_state(&app);
-        (p["active_count"].as_u64().unwrap(), p["mods"][0]["applied"].as_bool().unwrap(), p["patch_notice"].clone())
-    };
-    let idle = || !app.job.lock().unwrap().running && !s.shown();
-    watcher.look(&app, Some(7), false);
-    assert_eq!(page(), (1, true, serde_json::Value::Null));
-
-    let logs = s.game.parent().unwrap().join("Logs").join("LeagueClient Logs");
-    fs::create_dir_all(&logs).unwrap();
-    let log = logs.join("2026-12-24T06-50-13_7_LeagueClient.log");
-    let done = "000012.721|   OKAY|           rcp-be-lol-patch| Patcher Install is up to date\n";
-    fs::write(&log, done).unwrap();
+    watcher.look(&app);
+    assert_eq!(page_state(&app)["active_count"], 1);
     s.repair();
-    watcher.look(&app, Some(7), false);
-    watcher.look(&app, Some(7), false);
-    assert!(idle(), "more files may follow");
-    watcher.look(&app, None, false);
-    let (count, applied, before) = page();
-    assert!(count == 0 && !applied && before.as_str().unwrap().contains("once the League client is open"));
-    fs::write(&log, "000011.439|   OKAY|           rcp-be-lol-patch| Patcher Verifying game install at C:/x\n")
-        .unwrap();
-    // The logs of another League client, and of an older one with the same number.
-    fs::write(logs.join("2026-12-24T06-51-00_17_LeagueClient.log"), done).unwrap();
-    fs::write(logs.join("2026-12-23T06-50-13_7_LeagueClient.log"), done).unwrap();
-    watcher.look(&app, Some(7), false);
-    assert!(idle(), "it looks at the files");
-    fs::write(&log, done).unwrap();
-    watcher.look(&app, Some(7), true);
-    assert!(idle() && Missing::TakenOut.said(true).contains("This match"));
-    let held: Vec<_> = crate::apply::state::changed_files(&app.state_dir)
-        .iter()
-        .map(|f| fs::OpenOptions::new().read(true).share_mode(1).open(f).unwrap())
-        .collect();
-    watcher.look(&app, Some(7), false);
-    assert!(idle() && page().2 == before, "another program has the files");
-    drop(held);
-
-    watcher.look(&app, Some(7), false);
-    let job = finished(&app);
-    assert!(s.shown() && job.problems.is_empty(), "{job:?}");
-    assert!(job.notices.is_empty() && job.warnings.is_empty(), "the page has nothing to say: {job:?}");
-    watcher.look(&app, Some(7), false);
-    assert_eq!(page(), (1, true, serde_json::Value::Null));
-    // Off: nothing is looked after.
-    spawn_restore_job(app.clone()).unwrap();
-    finished(&app);
-    watcher.look(&app, Some(7), false);
-    assert!(idle() && page().2.is_null());
-    let _ = fs::remove_dir_all(&dir);
+    for _ in 0..5 {
+        watcher.look(&app);
+        assert!(!app.job.lock().unwrap().running && !s.shown());
+        assert_eq!(page_state(&app)["active_count"], 0);
+        assert_eq!(*app.missing.lock().unwrap(), Some(Missing::TakenOut));
+    }
+    after_match(&app);
+    s.assert_stock();
+    assert!(!has_to_stop(&app));
+    let _ = fs::remove_dir_all(dir);
 }
 
 /// Stop refused because another job runs: the patcher stays on, like its mods.
@@ -1027,7 +973,11 @@ fn manual_pause_survives_selection_and_restart_until_explicit_start() {
         s.assert_stock();
     }
     start_mods(app.clone(), true).unwrap();
-    assert!(finished(&app).problems.is_empty() && !stopped(&app) && s.shown());
+    assert!(!app.job.lock().unwrap().running && !stopped(&app));
+    assert!(!*app.patcher_active.lock().unwrap());
+    s.assert_stock();
+    super::client::answer(&app, &Request { method: "POST".into(), path: "/client/begin".into(), body: vec![] });
+    assert!(finished(&app).problems.is_empty() && s.shown());
     after_match(&app);
     s.assert_stock();
     assert!(!stopped(&app));
@@ -1071,7 +1021,6 @@ fn a_new_champion_select_reapplies_saved_mods_without_a_skin_change() {
 fn after_match_restores_files_and_keeps_the_next_skin_choice_available() {
     let s = Applied::new("for_app_after_match");
     let (app, dir) = app_with("after_match", &s);
-    app.settings.lock().unwrap().stop_on_close = false;
     assert!(s.shown());
     after_match(&app);
     s.assert_stock();
@@ -1088,15 +1037,48 @@ fn after_match_restores_files_and_keeps_the_next_skin_choice_available() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn confirmed_match_with_missing_or_unreadable_log_restores_and_keeps_pause() {
+    for (name, contents) in [
+        ("missing_game_log", None),
+        ("unreadable_game_log", Some(&b"\xff"[..])),
+        ("empty_game_log", Some(&b""[..])),
+        ("normal_game_log", Some(&b"120.0 | INFO | r3dRenderLayer::Close() exit\n"[..])),
+    ] {
+        let s = Applied::new(name);
+        let (app, dir) = app_with(name, &s);
+        if let Some(contents) = contents {
+            let folder = s.game.parent().unwrap().join("Logs/GameLogs/synthetic");
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("synthetic_r3dlog.txt"), contents).unwrap();
+        }
+        super::client::after_confirmed_match(&app, std::time::UNIX_EPOCH);
+        s.assert_stock();
+        assert!(!has_to_stop(&app), "{name}");
+        assert_eq!(stopped(&app), name != "normal_game_log", "{name}");
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn cancelled_selection_without_a_game_log_can_restore_without_pausing() {
+    let s = Applied::new("cancelled_selection");
+    let (app, dir) = app_with("cancelled_selection", &s);
+    let begin = Request { method: "POST".into(), path: "/client/begin".into(), body: vec![] };
+    super::client::answer(&app, &begin);
+    after_match(&app);
+    s.assert_stock();
+    assert!(!has_to_stop(&app) && !stopped(&app));
+    let _ = fs::remove_dir_all(dir);
+}
+
 /// Closing puts the stock files back, after the job under way, and leaves the switches as they are. Not
-/// when nobody waits for it any more, and not when the user wants the mods to stay.
+/// when nobody waits for it any more.
 #[test]
 fn closing_stops_the_patcher() {
     let s = Applied::new("for_app_close");
     let (app, dir) = app_with("close", &s);
-    app.settings.lock().unwrap().stop_on_close = false;
-    assert!(!has_to_stop(&app));
-    app.settings.lock().unwrap().stop_on_close = true;
+    assert!(has_to_stop(&app));
     // Also when only the record says that mods are in the game.
     *app.patcher_active.lock().unwrap() = false;
     assert!(has_to_stop(&app));
@@ -1152,9 +1134,6 @@ fn closing_says_when_the_patcher_could_not_stop() {
 fn the_next_start_stops_what_was_left() {
     let s = Applied::new("for_app_left");
     let (app, dir) = app_with("left", &s);
-    app.settings.lock().unwrap().stop_on_close = false;
-    assert!(!stop_what_was_left(&app));
-    app.settings.lock().unwrap().stop_on_close = true;
     assert!(stop_what_was_left(&app));
     let job = finished(&app);
     assert!(job.problems.is_empty() && job.notices.len() == 1, "{job:?}");
@@ -1362,9 +1341,13 @@ fn one_custom_skin_for_each_champion() {
     choose(Some("b")).0.unwrap();
     let (done, job) = choose(None);
     assert!(done.is_ok() && on() == ["m"] && !s.shows("b") && s.shows("m"), "{done:?} {job:?}");
-    // Stopped after a match with corrupt files: only the user starts it again.
+    // A manual pause can be lifted once the remaining mod has been restored.
     fs::write(app.state_dir.join("stopped.txt"), "").unwrap();
     assert!(choose(Some("b")).0.is_err() && on() == ["m"]);
+    assert!(resume(&app).is_err());
+    spawn_restore_job(app.clone()).unwrap();
+    assert!(finished(&app).problems.is_empty());
+    s.assert_stock();
     resume(&app).unwrap();
     assert!(choose(Some("b")).0.is_ok() && on() == ["b", "m"]);
     let _ = fs::remove_dir_all(&dir);
@@ -1613,6 +1596,7 @@ fn crash_reports_are_local_and_dismissible() -> anyhow::Result<()> {
         fs::write(folder.join(format!("{id}_r3dlog.txt")), "120.0 | ERROR | token=private 10.2.3.4\n")?;
         fs::write(folder.join(format!("{id}_netlog.txt")), "timeout private")?;
         super::last_match::note_last_match(&app);
+        assert!(super::client::stopped(&app));
         let root = app.state_dir.join("crashes");
         for _ in 0..250 {
             if root.join("pending.json").exists() {
@@ -1659,5 +1643,48 @@ fn integrity_lock_restores_and_refuses_manual_and_automatic_application() {
     super::client::answer(&app, &Request { method: "POST".into(), path: "/client/begin".into(), body: vec![] });
     assert!(!app.job.lock().unwrap().running && !*app.sync_pending.lock().unwrap());
     s.assert_stock();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn desktop_cannot_apply_a_skin_or_bypass_selection() {
+    assert!(!APP_JS.contains("confirm('Retomar os mods"));
+    let s = Applied::new("desktop_only");
+    let (app, dir) = app_with("desktop_only", &s);
+    after_match(&app);
+    {
+        let mut mods = app.mods.lock().unwrap();
+        mods[0].category = "skin".into();
+        mods[0].champion = Some("briar".into());
+        mods[0].enabled = false;
+    }
+    let request = br#"{"id":"a","champion":"briar","enabled":true}"#;
+    assert!(post(&app, "/api/use", request).is_none());
+    assert!(post(&app, "/api/toggle", request).unwrap().is_err());
+    assert!(post(&app, "/api/patcher/start", b"{}").unwrap().is_ok());
+    assert!(!app.mods.lock().unwrap()[0].enabled);
+    assert!(!has_to_stop(&app));
+    s.assert_stock();
+    assert!(!APP_JS.contains("/api/use") && !APP_JS.contains("Aplicar agora"));
+    assert!(!INDEX_HTML.contains("stopOnClose") && !INDEX_HTML.contains("Aplicar agora"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn failed_match_end_keeps_recovery_and_blocks_resuming_until_restored() {
+    let s = Applied::new("match_end_blocked");
+    let (app, dir) = app_with("match_end_blocked", &s);
+    let state = crate::apply::state::load_state(&app.state_dir).unwrap().unwrap();
+    let backup = &state.replaced_wads[0].backup_path;
+    let good = fs::read(backup).unwrap();
+    fs::write(backup, b"broken").unwrap();
+    after_match(&app);
+    assert!(stopped(&app) && has_to_stop(&app));
+    assert!(start_mods(app.clone(), true).is_err());
+    assert!(!app.job.lock().unwrap().problems.is_empty());
+    fs::write(backup, good).unwrap();
+    after_match(&app);
+    s.assert_stock();
+    assert!(!has_to_stop(&app) && stopped(&app));
     let _ = fs::remove_dir_all(dir);
 }

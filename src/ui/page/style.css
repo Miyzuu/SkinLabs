@@ -840,6 +840,32 @@ summary { cursor: pointer; }
 }
 .modal-head h2 { margin: 0; font-size: 0.98rem; font-weight: 600; }
 
+#healthBtn.attention svg, .health .attention strong,
+#healthResult:is([data-status="error"], [data-status="mismatch"]) > strong { color: var(--destructive); }
+.modal.health { max-width: 36rem; font-size: .8rem; line-height: 1.55; overflow-wrap: anywhere; }
+.health h3 { margin: 0; font-size: .9rem; }
+.health p { margin: .35rem 0 0; }
+.health section { margin-top: 1rem; }
+.health [hidden], #healthError:empty { display: none; }
+#healthRepaired { margin-top: .6rem; }
+.health-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem; }
+#healthState, #healthResult:not(:empty) {
+  padding: .85rem 1rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--secondary) 60%, transparent);
+}
+#healthState.attention { border-color: color-mix(in srgb, var(--destructive) 45%, transparent); }
+#healthResult:not(:empty), #healthHistory { margin-top: .7rem; }
+#healthResult details { margin-top: .55rem; }
+#healthResult li, #healthHistory li { margin-top: .55rem; padding-top: .55rem; border-top: 1px solid var(--border); }
+#healthResult ul, #healthHistory ol { list-style: none; padding: 0; margin: 0; }
+#healthHistory span, #healthHistory p { font-size: .74rem; color: var(--muted-foreground); }
+@media (max-width: 1080px) {
+  #healthBtn span { display: none; }
+  #healthBtn { padding-inline: .7rem; }
+}
+
 .field { margin-bottom: 1rem; }
 .field label {
   display: block;
@@ -935,7 +961,6 @@ summary { cursor: pointer; }
 .spin { animation: spin 0.9s linear infinite; }
 
 .card-preview .card-champion { position: absolute; left: 0.55rem; bottom: 0.55rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 2px solid var(--card); object-fit: cover; }
-.card-use { flex-shrink: 0; min-width: 3.9rem; justify-content: center; }
 
 #risk::backdrop {
   background: radial-gradient(ellipse at 36% 42%, #f2559c22, transparent 56%), #05050980;
@@ -1039,7 +1064,6 @@ main.container { display: grid; grid-template-columns: 198px minmax(0, 1fr); gap
 .card-preview::after { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 1px 1px #ffffff42; pointer-events: none; content: ""; }
 .card-footer { padding: 10px 8px 6px; gap: 8px; }
 .card-badge, .card-del { backdrop-filter: blur(14px) saturate(1.5); box-shadow: inset 0 1px #ffffff1a; }
-.card-use { height: 32px; padding-inline: 9px; min-width: 74px; }
 button.card-gear { width: 32px; height: 32px; }
 .switch { width: 42px; height: 32px; border-width: 5px 2px; background-clip: padding-box; }
 .switch[aria-checked="true"] { background-clip: padding-box; }
@@ -1131,7 +1155,6 @@ html { background: transparent; }
 .card-sub { min-height: 24px; margin-top: 6px; gap: 7px; }
 .card-warn { height: 24px; padding: 0 8px; gap: 5px; border-radius: 7px; font-size: 0.69rem; white-space: nowrap; }
 .card-warn.repaired { padding: 0 8px; }
-.card-use { height: 32px; min-width: 92px; padding-inline: 12px; border-radius: 9px; font-size: 0.75rem; line-height: 1; white-space: nowrap; }
 button.card-gear { border-radius: 9px; }
 
 /* Motion: one pill per group slides to the chosen filter, quick at first and slow at the end; menus and dialogs grow from where they belong. */
@@ -1181,7 +1204,6 @@ button.card-gear { border-radius: 9px; }
 #tutorialDemo svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; }
 #tutorialDemo > :last-child { margin-left: auto; }
 #tutorialDemo[data-focus="card-gear"] > :first-child,
-#tutorialDemo[data-focus="card-use"] > :nth-child(2),
 #tutorialDemo[data-focus="switch"] > :last-child { outline: 2px solid var(--primary); outline-offset: 4px; }
 .tutorial-head, #tutorialCard footer { display: flex; gap: 9px; align-items: center; }
 .tutorial-head { justify-content: space-between; font-size: .78rem; }

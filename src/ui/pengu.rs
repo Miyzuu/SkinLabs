@@ -13,18 +13,11 @@ use crate::files::write_atomic;
 use crate::log;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
-use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::CloseHandle;
-use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
-use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
-
 const CORE_DLL: &[u8] = include_bytes!("../../assets/pengu/core.dll");
 const LICENSE: &[u8] = include_bytes!("../../assets/pengu/LICENSE");
 pub(super) const OFF: &str = "Os plugins do cliente do LoL estão desligados. Ligue-os em Plugins.";
@@ -91,7 +84,7 @@ pub(super) fn repair_legacy_path(state_dir: &Path) -> Result<()> {
 /// Turn the plugins of the client on or off. Windows asks the user for the rights of an administrator.
 pub(super) fn set_active(state_dir: &Path, on: bool) -> Result<()> {
     if is_active(state_dir) == on {
-        return Ok(());
+        return if on { repair_legacy_path(state_dir) } else { Ok(()) };
     }
     if on {
         let plugins = prepare(state_dir)?;
@@ -116,7 +109,8 @@ fn write_debugger(state_dir: &Path, on: bool) -> Result<()> {
     } else {
         format!(r#"delete "{KEY}" /v Debugger /f"#)
     };
-    run_as_admin("reg.exe", &arguments)
+    let reg = super::installation::system_dir()?.join("reg.exe");
+    super::installation::run_as_admin(&reg, &arguments)
 }
 
 /// Take SkinLabs out of the client, before it is uninstalled: without the files, the client would not even start.
@@ -140,26 +134,6 @@ fn command_with_prefix(state_dir: &Path, prefix: &str) -> String {
     // Pengu uses forward slashes for plugin files, which Windows rejects in verbatim paths.
     let path = path.trim_start_matches(r"\\?\");
     format!("rundll32 \"{prefix}{path}\", #6000 ")
-}
-
-fn run_as_admin(program: &str, arguments: &str) -> Result<()> {
-    let wide = |s: &str| OsString::from(s).encode_wide().chain([0]).collect::<Vec<u16>>();
-    let (verb, file, parameters) = (wide("runas"), wide(program), wide(arguments));
-    let mut info = SHELLEXECUTEINFOW {
-        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS,
-        lpVerb: PCWSTR(verb.as_ptr()),
-        lpFile: PCWSTR(file.as_ptr()),
-        lpParameters: PCWSTR(parameters.as_ptr()),
-        ..Default::default() // nShow 0: no window
-    };
-    // SAFETY: the strings end with 0 and outlive the call; the handle is ours to close.
-    unsafe {
-        ShellExecuteExW(&mut info).map_err(|_| anyhow::anyhow!("A permissão de administrador não foi dada."))?;
-        WaitForSingleObject(info.hProcess, INFINITE);
-        let _ = CloseHandle(info.hProcess);
-    }
-    Ok(())
 }
 
 /// Copy the plugins in `from`, and what they saved beside the loader `core`, without replacing anything.

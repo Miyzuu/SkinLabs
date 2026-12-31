@@ -33,6 +33,9 @@ impl Problem {
 
     /// Why a sync or a restore stopped.
     pub(super) fn stopped(e: &anyhow::Error) -> Self {
+        if e.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::PermissionDenied) {
+            return Problem::new("Acesso negado. Confira as permissões da pasta e feche os programas que usam os arquivos antes de tentar novamente.", e);
+        }
         match e.downcast_ref::<Plain>() {
             Some(p) => Problem::plain(p.0.clone()),
             None => {

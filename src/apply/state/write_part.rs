@@ -93,6 +93,11 @@ impl<'a> Applier<'a> {
         }
         swap_in_built_wads(&self.game_dir, &new_wads)?;
         write_stock_slot_patches(&self.game_dir, &prepared.patches)?;
+        history::applied(
+            &self.state_dir,
+            w.mod_name,
+            targets.iter().map(|t| t.mount.as_str()).chain(prepared.patches.iter().map(|p| p.target_rel.as_str())),
+        );
         println!(
             "APPLIED '{}' ({label}) in {:.1} ms swap ({:.2}s): {} container(s) mounted, {} shared, {slots} container slot(s), {} stock slot(s); {} active mod(s)",
             w.mod_name,

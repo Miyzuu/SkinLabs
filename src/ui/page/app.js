@@ -113,11 +113,9 @@ const PT = [
   [/Something went wrong inside Magnolia\. Stop the patcher to get stock files back\./, 'Algo deu errado no motor. Desligue os mods para voltar aos arquivos originais.'],
   [/Magnolia is still busy\. Try again in a moment\./, 'O SkinLabs ainda está ocupado. Tente de novo em instantes.'],
   [/^Restoring stock files…$/, 'Devolvendo os arquivos originais…'],
+  [/^Patcher stopped — recorded changes restored\.$/, 'O SkinLabs restaurou as alterações registradas.'],
   [/^Patcher stopped — no pending restoration records\.$/, 'Sem restaurações pendentes no SkinLabs. Se o Vanguard exibiu um alerta, repare o LoL no Riot Client.'],
   [/^Patcher stopped — some files.*$/, 'Alguns arquivos foram ignorados. Repare o LoL no Riot Client antes de jogar.'],
-  [/^This match runs without some or all of your mods.*$/, 'Esta partida está sem alguns dos seus mods: os arquivos ainda eram os originais. Eles entram sozinhos depois dela.'],
-  [/^The Riot client put the original files back.*$/, 'O cliente da Riot repôs os arquivos originais, como faz antes de abrir o LoL. Os mods voltam sozinhos quando o cliente do LoL abrir.'],
-  [/^(Your mods go in by themselves in a moment|A match started before all mods were in the game).*$/, 'A partida abriu antes de todos os mods entrarem: eles entram depois dela.'],
   [/^Your mods were still in the game from last time.*$/, 'Os mods tinham ficado no jogo da última vez, então os arquivos originais foram devolvidos.'],
   [/^Checking containers…$/, 'Conferindo o espaço para mods…'],
   [/^The containers could not be checked.*$/, 'O espaço para mods não pôde ser conferido. A lista anterior continua valendo.'],
@@ -289,6 +287,7 @@ function render() {
   if (!state) return;
   const mods = state.mods || [];
   checkGameFiles();
+  renderHealth();
   renderPatcher(mods);
   renderBanners();
   renderMessages();
@@ -343,7 +342,7 @@ function render() {
   const available = mods.filter(m => m.is_skin && m.available).length;
   const count = document.getElementById('countText');
   count.textContent = `${state.active_count || 0} no jogo · ${available} na seleção · ${shown.length} de ${mods.length} visíveis`;
-  count.title = state.patcher_active && state.settings.stop_on_close ? 'Deixe o SkinLabs aberto enquanto joga' : '';
+  count.title = state.patcher_active ? 'Deixe o SkinLabs aberto enquanto joga' : '';
   const suspects = state.suspects || [];
   profile('suspectNotice').hidden = !suspects.length;
   profile('suspectNotice').textContent = 'Suspeitos neste patch por aparecerem em duas ou mais quedas: ' + suspects.join(', ') + '. A causa ainda não foi confirmada. Considere desativá-los antes de jogar.';
@@ -364,7 +363,8 @@ function renderPatcher(mods) {
   const patcherBtn = document.getElementById('patcherBtn');
   const patcherIcon = document.getElementById('patcherIconWrap');
   const patcherText = document.getElementById('patcherBtnText');
-  patcherBtn.disabled = localImporting || state.league_running || jobRunning;
+  const locked = state.client.integrity_locked || state.client.quarantined;
+  patcherBtn.disabled = localImporting || state.league_running || jobRunning || (locked && !canRestore());
   const wantedIcon = jobRunning ? 'spin' : 'power';
   if (patcherIcon.dataset.icon !== wantedIcon) {
     patcherIcon.dataset.icon = wantedIcon;
@@ -373,14 +373,14 @@ function renderPatcher(mods) {
   if (jobRunning) {
     patcherBtn.className = 'btn btn-patcher-busy';
     patcherText.textContent = pt(state.job.step || 'Syncing…');
-  } else if (patcherOn) {
+  } else if (canRestore()) {
     patcherBtn.className = 'btn btn-patcher-on';
-    patcherText.textContent = `Aplicados ao jogo (${activeCount})`;
+    patcherText.textContent = locked || !patcherOn ? 'Restaurar arquivos' : `Aplicados ao jogo (${activeCount})`;
     patcherBtn.title = 'Clique para tirar os mods e devolver os arquivos originais';
   } else {
     patcherBtn.className = 'btn btn-outline';
-    patcherText.textContent = 'Ligar mods';
-    patcherBtn.title = 'Coloca no jogo as skins escolhidas e os outros mods habilitados';
+    patcherText.textContent = locked ? 'Mods bloqueados' : state.client.stopped ? 'Retomar na seleção' : 'Pausar mods';
+    patcherBtn.title = locked ? 'Consulte Saúde do jogo para ver o alerta de integridade.' : state.client.stopped ? 'Permitir apenas na próxima seleção de campeões' : 'Pausar as próximas seleções';
   }
 
   document.getElementById('mendAllBtn').disabled = !mods.length || state.league_running || !!state.client.checking;
@@ -416,7 +416,131 @@ async function checkGameFiles() {
     fileWarnings = ['Não foi possível verificar os arquivos do jogo.'];
   }
   renderBanners();
+  renderHealth();
 }
+
+const healthBtn = document.getElementById('healthBtn');
+const healthCheck = document.getElementById('healthCheck');
+const healthRepaired = document.getElementById('healthRepaired');
+const healthRefresh = document.getElementById('healthRefresh');
+const healthResult = document.getElementById('healthResult');
+const healthHistory = document.getElementById('healthHistory');
+let healthKey = '', comparing = false, unlocking = false;
+
+function renderHealth() {
+  const locked = state.client.integrity_locked;
+  const quarantined = state.client.quarantined;
+  const busy = state.job?.running || state.league_running;
+  const key = JSON.stringify([state.settings.game_dir, state.active_count, locked, quarantined, busy, state.state_error]);
+  if (healthKey !== key) {
+    healthKey = key;
+    healthResult.textContent = '';
+    healthResult.removeAttribute('data-status');
+    document.getElementById('healthError').textContent = '';
+  }
+  healthBtn.disabled = false;
+  healthBtn.classList.toggle('attention', !!(locked || quarantined || fileWarnings.length || state.state_error));
+  if (dialog?.id !== 'healthOverlay') return;
+  healthCheck.disabled = !!(comparing || busy || !state.settings.game_dir);
+  healthRepaired.hidden = !(locked || quarantined);
+  healthRepaired.disabled = !!(unlocking || comparing || busy);
+  healthRepaired.textContent = unlocking ? 'Conferindo arquivos…' : 'Já reparei o LoL';
+  const title = locked ? 'Mods bloqueados por um alerta de integridade' :
+    quarantined ? 'Restauração pendente de verificação' :
+    state.state_error ? 'Estado da instalação indisponível' :
+    state.client.stopped ? 'Mods pausados' : state.active_count ? 'Mods aplicados' : 'Nenhum mod aplicado';
+  const notes = [...fileWarnings];
+  if (quarantined) notes.unshift('O SkinLabs não conseguiu confirmar a integridade de todos os arquivos. Os backups foram preservados. Repare o jogo no Riot Client e clique em Já reparei o LoL.');
+  if (locked) notes.unshift('Repare o LoL pelo Riot Client e só então clique em Já reparei o LoL. A comparação abaixo não remove o bloqueio.');
+  if (state.state_error) notes.push(state.state_error);
+  else if (state.active_count) notes.push(`Mods ainda aplicados ao jogo (${state.active_count}). Restaure os arquivos antes de jogar.`);
+  else if (state.job?.last_ok === 'Patcher stopped — recorded changes restored.') notes.push(pt(state.job.last_ok));
+  if (!state.settings.game_dir) notes.push('Informe a pasta do jogo em Configurações.');
+  else if (busy) notes.push('Aguarde o fim da partida ou da operação para comparar os arquivos.');
+  const box = document.getElementById('healthState');
+  box.classList.toggle('attention', healthBtn.classList.contains('attention'));
+  const summary = '<strong>' + title + '</strong>' + notes.map(n => '<p>' + esc(n) + '</p>').join('');
+  if (box.innerHTML !== summary) box.innerHTML = summary;
+}
+
+healthBtn.onclick = () => {
+  openDialog('healthOverlay');
+  renderHealth();
+  if (!healthRefresh.disabled) healthRefresh.click();
+};
+
+healthCheck.onclick = async () => {
+  const key = healthKey;
+  comparing = healthCheck.disabled = true;
+  diagnosticKey = '';
+  checkGameFiles();
+  healthResult.removeAttribute('data-status');
+  healthResult.textContent = 'Calculando SHA-256 dos arquivos…';
+  try {
+    const result = await api('POST', '/api/integrity-check', {});
+    if (key !== healthKey) return;
+    const labels = { match: 'Coincide com a referência', mismatch: 'Divergente', error: 'Erro de leitura', unknown: 'Sem referência' };
+    const counts = { match: 0, mismatch: 0, error: 0, unknown: 0 };
+    for (const file of result.files) counts[file.status]++;
+    healthResult.dataset.status = result.status;
+    healthResult.innerHTML = '<strong>' + esc(labels[result.status]) + '</strong> · ' +
+      new Date().toLocaleString('pt-BR') + '<p>' + esc(result.message) + '</p>' +
+      `<p>Coincidem (${counts.match}) · Divergentes (${counts.mismatch}) · Erros de leitura (${counts.error}) · Sem referência (${counts.unknown})</p>` +
+      (result.files.length ? `<details><summary>Arquivos e SHA-256 (${result.files.length})</summary><ul>
+        ${result.files.map(file => `<li>
+          <div class="health-row"><span>${esc(file.name)}</span><strong>${esc(labels[file.status])}</strong></div>
+          <p>SHA-256 ${file.sha256 ? `<code>${esc(file.sha256)}</code>` : 'indisponível'}</p>
+        </li>`).join('')}</ul></details>` : '');
+  } catch (e) {
+    if (key === healthKey) {
+      healthResult.dataset.status = 'error';
+      healthResult.textContent = e.message;
+    }
+  } finally {
+    comparing = false;
+    renderHealth();
+  }
+};
+
+healthRepaired.onclick = async () => {
+  if (!confirm('O Riot Client já terminou de reparar o LoL? O bloqueio será removido e os mods continuarão pausados. Se você retomar os mods, o alerta pode voltar e sua conta pode ser banida.')) return;
+  unlocking = true;
+  renderHealth();
+  const done = await act('/api/repaired', {}, 'healthError');
+  unlocking = false;
+  renderHealth();
+  if (done) toast('Bloqueio removido. Os mods continuam pausados.');
+};
+
+healthRefresh.onclick = async () => {
+  healthRefresh.disabled = true;
+  healthHistory.textContent = 'Carregando histórico…';
+  try {
+    const { events } = await api('POST', '/api/history', {});
+    const labels = { applied: 'Aplicado', restored: 'Restaurado pelo backup', stock: 'Já igual ao backup', pending: 'Pendente', skipped: 'Ignorado' };
+    function report({ session, at_unix }) {
+      if (!session) return '';
+      const groups = [
+        ['changed', 'WADs alterados registrados'], ['restored', 'Restaurados pelo backup'],
+        ['stock', 'Já iguais ao backup'], ['skipped', 'Ignorados por divergência'],
+        ['pending', 'Pendentes, incluindo divergências'],
+      ];
+      return `<details><summary>Restauração #${esc(session.id)} · ${new Date(at_unix * 1000).toLocaleString('pt-BR')}</summary>
+        <p>Resultado registrado na data acima. A restauração usou os arquivos inteiros ou trechos guardados nos backups do SkinLabs.</p>
+        ${groups.map(([key, title]) => `<p><strong>${title} (${session[key].length})</strong>
+          ${esc(session[key].join(', '))}</p>`).join('')}</details>`;
+    }
+    healthHistory.innerHTML = events.length ? '<ol>' + events.map(event => `<li>
+      ${report(event)}
+      <div class="health-row"><strong>${esc(event.mod_name)}</strong><span>${esc(labels[event.action])} · ${new Date(event.at_unix * 1000).toLocaleString('pt-BR')}</span></div>
+      <p>${esc(event.files.join(', '))}</p></li>`).join('') + '</ol>' : 'Nenhuma alteração registrada.';
+  } catch (e) {
+    healthHistory.textContent = 'Histórico indisponível. ' + e.message;
+  } finally {
+    healthRefresh.disabled = false;
+  }
+};
+
 let pauseNoticeDismissed = false;
 function renderBanners() {
   const banners = [];
@@ -436,8 +560,11 @@ function renderBanners() {
   }
   const client = state.client;
   if (!client.stopped) pauseNoticeDismissed = false;
-  if (client.stopped && !pauseNoticeDismissed) {
-    banners.push('<div class="banner banner-error" role="alert"><span><strong>Mods pausados.</strong> A pausa continua entre partidas e reinicializações até você clicar em Ligar mods. Após um alerta do Vanguard, repare o jogo pelo Riot Client e não religue os mods.</span><button type="button" class="btn btn-ghost btn-icon" data-dismiss-pause aria-label="Fechar aviso de mods pausados" title="Fechar aviso"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>');
+  if (client.stopped && pauseNoticeDismissed !== (client.integrity_locked ? 'lock' : 'pause')) {
+    const notice = client.integrity_locked
+      ? '<strong>Mods bloqueados.</strong> O jogo indicou um erro de integridade. Repare o LoL no Riot Client antes de jogar.'
+      : '<strong>Mods pausados.</strong> A pausa continua entre partidas e reinicializações até você clicar em Retomar na seleção. Após um alerta do Vanguard, repare o jogo pelo Riot Client e não religue os mods.';
+    banners.push('<div class="banner banner-error" role="alert"><span>' + notice + '</span><button type="button" class="btn btn-ghost btn-icon" data-dismiss-pause aria-label="Fechar aviso de mods" title="Fechar aviso"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>');
   }
   if (client.plugin_problem) {
     banners.push(`<div class="banner banner-warn"><span><strong>Sem botão na seleção de campeões.</strong> ${esc(client.plugin_problem)}</span></div>`);
@@ -569,12 +696,6 @@ function updateCard(m) {
   card.classList.toggle('enabled', isOn(m));
   const sw = card.querySelector('.switch');
   if (sw) sw.setAttribute('aria-checked', String(isOn(m)));
-  const use = card.querySelector('.card-use');
-  if (use && (use.disabled === !!m.available || use.getAttribute('aria-pressed') !== String(!!m.enabled) || use.dataset.applied !== String(!!m.applied))) {
-    const focused = document.activeElement === use;
-    use.outerHTML = useButton(m);
-    if (focused) card.querySelector('.card-use').focus({preventScroll:true});
-  }
   const dot = card.querySelector('.live-dot');
   if (dot) dot.style.display = m.applied ? '' : 'none';
   // Rebuilt only when its content changes (keeps an open popover open).
@@ -639,12 +760,6 @@ function renderChampion(c, itsMods) {
     </button>`;
 }
 
-// Put a skin on its champion without the champion select, or take it off.
-function useButton(m) {
-  const title = m.enabled ? 'Voltar à skin oficial' : 'Usar esta skin já, sem passar pela seleção de campeões';
-  return `<button class="btn btn-xs card-use ${m.enabled ? 'btn-primary' : 'btn-outline'}" title="${title}" data-applied="${!!m.applied}" aria-pressed="${!!m.enabled}" ${m.available ? '' : 'disabled'} onclick="useSkin('${esc(m.id)}')">${m.enabled ? (m.applied ? 'Em uso' : 'Selecionada') : 'Aplicar agora'}</button>`;
-}
-
 function renderCard(m) {
   const subParts = [];
   if (m.champion) subParts.push(championName(m.champion));
@@ -673,8 +788,7 @@ function renderCard(m) {
           </div>
         </div>
         <button class="btn btn-ghost btn-icon card-gear" title="Ajustes, conserto e versão nova" aria-label="Ajustes de ${esc(m.name)}" onclick="openModSettings('${esc(m.id)}')">${GEAR_SVG}</button>
-        ${m.is_skin ? useButton(m) : ''}
-        <button class="switch" role="switch" aria-checked="${isOn(m)}" title="${m.is_skin ? 'Mostrar na seleção de campeões' : 'Entra no jogo'}" aria-label="${m.is_skin ? 'Mostrar na seleção' : 'Habilitar'} ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
+        <button class="switch" role="switch" aria-checked="${isOn(m)}" title="${m.is_skin ? 'Mostrar na seleção de campeões' : 'Habilitar para a próxima seleção de campeões'}" aria-label="${m.is_skin ? 'Mostrar na seleção' : 'Habilitar'} ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
           <span class="switch-thumb"></span>
         </button>
       </div>
@@ -683,7 +797,7 @@ function renderCard(m) {
 
 document.getElementById('banners').addEventListener('click', async (e) => {
   if (e.target.closest('[data-dismiss-pause]')) {
-    pauseNoticeDismissed = true;
+    pauseNoticeDismissed = state.client.integrity_locked ? 'lock' : 'pause';
     renderBanners();
     return;
   }
@@ -837,6 +951,7 @@ window.toggleMod = async (id) => {
   const m = findMod(id);
   if (!m) return;
   const enabled = !isOn(m);
+  if (enabled && m.category !== 'skin' && !confirm('Este mod pode provocar um alerta de integridade do Vanguard. Isso também pode ocorrer com skins personalizadas. Habilitar para a próxima seleção?')) return;
   const seq = ++toggleSeq;
   pendingToggles.set(id, { enabled, seq });
   applyPendingToggles(state);
@@ -844,11 +959,6 @@ window.toggleMod = async (id) => {
   await (m.is_skin ? act('/api/offer', { id, available: enabled }) : act('/api/toggle', { id, enabled }));
   if (pendingToggles.get(id)?.seq === seq) pendingToggles.delete(id);
   refresh();
-};
-
-window.useSkin = (id) => {
-  const m = findMod(id);
-  if (m) act('/api/use', { champion: m.champion, id: m.enabled ? null : id });
 };
 
 // Look at mods again and mend them: `mending` is the id of one, or '' for all, until that is done.
@@ -1140,9 +1250,15 @@ document.getElementById('disableConfirm').onclick = () => {
   closeDialog();
   if (!document.getElementById('disableAllBtn').disabled) act('/api/disable-all');
 };
+function canRestore() {
+  return state.patcher_active || state.active_count > 0 || !!state.state_error;
+}
 document.getElementById('patcherBtn').onclick = () => {
-  if (state?.client.stopped && !state.patcher_active && !confirm('Retomar os mods e a aplicação automática nas próximas seleções? Há risco de banimento. Se o Vanguard alertou sobre arquivos, mantenha a pausa.')) return;
-  if (state) act(state.patcher_active ? '/api/patcher/stop' : '/api/patcher/start');
+  if (!state) return;
+  if (canRestore()) return act('/api/patcher/stop');
+  if (state.client.integrity_locked || state.client.quarantined) return;
+  if (!state.client.stopped) return act('/api/patcher/stop');
+  act('/api/patcher/start');
 };
 
 // Between cards and rows, each mod on the screen moves to its new place, one after the other: its picture flies
@@ -1358,7 +1474,6 @@ function fillSettings() {
     ? modes.map(m => `<label><input type="checkbox" data-mode="${esc(m.key)}" ${m.played ? 'checked' : ''}/><span>${esc(m.key === 'map453' ? 'Eventos' : m.label)}</span></label>`).join('')
     : '<span class="hint">O jogo instalado não pôde ser lido.</span>';
   document.getElementById('reduceTextures').checked = !!state.settings.allow_reduced_textures;
-  document.getElementById('stopOnClose').checked = !!state.settings.stop_on_close;
   document.getElementById('hideLocked').checked = !!state.settings.look.hide_locked;
   document.getElementById('appVersion').textContent = state.client.version;
   document.getElementById('catalogRefresh').disabled = !!state.job?.running;
@@ -1425,7 +1540,6 @@ document.getElementById('settingsSave').onclick = async (e) => {
     game_dir,
     locale,
     allow_reduced_textures: document.getElementById('reduceTextures').checked,
-    stop_on_close: document.getElementById('stopOnClose').checked,
   };
   const boxes = [...document.querySelectorAll('#modesList input[data-mode]')];
   if (boxes.length) body.played_modes = boxes.filter(b => b.checked).map(b => b.dataset.mode);
@@ -1477,11 +1591,8 @@ const tutorialSteps = [
     'Habilitados e Desabilitados filtram os cartões pela chave de cada mod. Com problemas reúne avisos, incompatibilidades e versões antigas.',
     'O contador “no jogo” indica quantos mods estão aplicados nos arquivos agora. Uma skin disponível no carrossel ainda pode estar fora do jogo.'],
   ['Biblioteca', '.card .switch', 'Escolha o que fica ativo',
-    'Na skin ou no croma, ligue a chave do cartão para mostrar a opção no carrossel. Em mods de som, fonte ou interface, a chave escolhe o que entra no jogo.',
+    'Na skin ou no croma, ligue a chave do cartão para mostrar a opção no carrossel. Os demais mods habilitados também aguardam a seleção de campeões.',
     'Sem cartões? Importe um mod ao terminar o guia. A chave fica no rodapé de cada cartão.'],
-  ['Biblioteca', '.card-use', 'Selecione uma skin antes da fila',
-    'Clique em Aplicar agora para usar a skin sem esperar pelo carrossel. Selecionada indica a escolha salva. Em uso indica que ela já foi aplicada.',
-    'Clique na opção selecionada para voltar à skin oficial. A escolha de outra custom substitui a anterior para aquele campeão.'],
   ['Cliente do LoL', '[data-tab="plugins"]', 'Abra a aba Plugins',
     'O plugin SkinLabs coloca suas skins na seleção de campeões do LoL. Abra Plugins para verificar o carregador e a lista de plugins.',
     'Plugins têm acesso à sua conta no cliente. Instale somente os de fontes confiáveis.'],
@@ -1498,7 +1609,7 @@ const tutorialSteps = [
     'Selecione a capa da skin. Se houver um croma compatível, abra a roleta de cores abaixo da capa e clique na cor desejada. Aguarde a indicação de que a skin está pronta.',
     'Escolha com antecedência. As trocas param nos últimos segundos. Algumas customs exigem uma skin oficial que você já possui.'],
   ['Na partida', '#patcherBtn', 'Acompanhe a aplicação',
-    'Ligar mods aplica as escolhas habilitadas. Aplicados ao jogo mostra quantos mods estão ativos. Fora da partida, clique nesse botão para restaurar os originais e pausar até clicar em Ligar mods.',
+    'A biblioteca não aplica mods diretamente. Use Pausar mods para suspender a aplicação ou Retomar na seleção para permitir a próxima escolha no LoL.',
     'Deixe o SkinLabs aberto ou minimizado. Ao terminar a partida, ele restaura os arquivos automaticamente e mantém suas escolhas na biblioteca.'],
   ['Manutenção', '.card-gear', 'Ajuste um mod',
     'Na engrenagem do cartão, edite o nome, o tipo e a capa. Leia os avisos e use Consertar se houver incompatibilidade.',

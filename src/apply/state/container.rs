@@ -198,7 +198,7 @@ pub(super) fn sha256_bytes(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
-pub(super) fn sha256_file(path: &Path) -> Result<String> {
+pub(crate) fn sha256_file(path: &Path) -> Result<String> {
     sha256_file_patched(path, &[])
 }
 

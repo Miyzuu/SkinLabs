@@ -9,29 +9,52 @@ use serde_json::{json, Value};
 use std::{
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 use windows::Win32::{
-    Foundation::{CloseHandle, HANDLE},
+    Foundation::HANDLE,
     System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
 };
 use zip::{write::SimpleFileOptions, ZipWriter};
 static EXIT: Mutex<Option<u32>> = Mutex::new(None);
 static LOCK: Mutex<()> = Mutex::new(());
-pub(super) fn game_process() -> Option<HANDLE> {
-    let pid = process_id("League of Legends.exe")?;
-    // Only query the exit status, never read game memory.
-    unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok() }
+/// The game being played, held to learn how it ends.
+static GAME: Mutex<Option<OwnedHandle>> = Mutex::new(None);
+/// Hold the game that runs, unless it is held already.
+pub(super) fn hold_game() {
+    let mut game = GAME.lock().unwrap();
+    settle(&mut game);
+    if game.is_none() {
+        // Only query the exit status, never read game memory.
+        *game = process_id("League of Legends.exe").and_then(|pid| unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            Some(OwnedHandle::from_raw_handle(handle.0))
+        });
+    }
 }
-pub(super) fn record_exit(handle: Option<HANDLE>) {
-    *EXIT.lock().unwrap() = handle.and_then(|h| unsafe {
-        let mut code = 0;
-        let ok = GetExitCodeProcess(h, &mut code).is_ok();
-        let _ = CloseHandle(h);
-        (ok && code != 259).then_some(code)
-    });
+/// Note the exit code of the game held, and let go of it, once it has ended.
+fn settle(game: &mut Option<OwnedHandle>) {
+    let Some(handle) = game.as_ref() else { return };
+    let mut code = 0;
+    // SAFETY: the handle is ours and open.
+    let known = unsafe { GetExitCodeProcess(HANDLE(handle.as_raw_handle()), &mut code) }.is_ok();
+    if !known || code != 259 {
+        *EXIT.lock().unwrap() = known.then_some(code);
+        *game = None;
+    }
+}
+/// Forget the exit code of the match before.
+pub(super) fn forget_exit() {
+    settle(&mut GAME.lock().unwrap());
+    *EXIT.lock().unwrap() = None;
+}
+/// Exit code of the last match, until its report takes it.
+pub(super) fn last_exit() -> Option<u32> {
+    settle(&mut GAME.lock().unwrap());
+    *EXIT.lock().unwrap()
 }
 fn tail(path: &Path) -> String {
     let Ok(mut f) = File::open(path) else { return String::new() };

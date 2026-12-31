@@ -4,10 +4,11 @@ use super::last_match::note_last_match;
 use super::messages::{Problem, LEAGUE_RUNS};
 use super::state::SharedApp;
 use super::sync::{reconcile_once, Report};
-use crate::apply::state::{is_league_running, read_active_mods, restore_all};
+use crate::apply::state::{is_league_running, load_state, read_active_mods, restore_all};
 use crate::log;
 use anyhow::{bail, Result};
 use serde::Serialize;
+use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 
@@ -38,6 +39,37 @@ impl JobStatus {
         log_some(&self.warnings);
         self.problems.iter().for_each(log::error);
     }
+
+    fn finish_restore(&mut self, result: Result<(bool, Vec<String>)>, notices: Vec<String>) {
+        match result {
+            Ok((_, warnings)) if !warnings.is_empty() => {
+                self.warnings.push("Restauração incompleta. Repare o LoL no Riot Client antes de jogar.".into());
+                self.warnings.extend(warnings);
+            }
+            Ok((true, _)) => {
+                self.last_ok = Some("Patcher stopped — recorded changes restored.".into());
+                self.notices = notices;
+            }
+            Ok((false, _)) => {
+                self.last_ok = Some("Patcher stopped — no pending restoration records.".into());
+            }
+            Err(e) => self.problems.push(Problem::new(
+                "Restauração não confirmada. Feche o jogo e tente novamente. Se o erro persistir, repare o LoL no Riot Client.",
+                &e,
+            )),
+        }
+        self.end();
+    }
+}
+
+/// No pending state alone is not evidence that game files were restored.
+fn restore_checked(dir: &Path) -> Result<(bool, Vec<String>)> {
+    let recorded = load_state(dir)?.is_some_and(|s| !s.patched_slots.is_empty() || !s.replaced_wads.is_empty());
+    let warnings = restore_all(dir)?;
+    if warnings.is_empty() && (load_state(dir)?.is_some() || super::integrity::quarantined(dir)) {
+        bail!("Ainda há alterações registradas para restaurar.");
+    }
+    Ok((recorded, warnings))
 }
 
 /// Write the first of `warnings` into the log: there can be one for every container.
@@ -140,6 +172,8 @@ pub(super) fn spawn_apply_job(app: Arc<SharedApp>) -> Result<()> {
 }
 
 pub(super) fn start_mods(app: Arc<SharedApp>, manual: bool) -> Result<()> {
+    super::integrity::check(&app);
+    super::integrity::ensure_applicable(&app)?;
     anyhow::ensure!(app.allow_game_writes, "Aplicação desativada por segurança.");
     if is_league_running() {
         bail!(LEAGUE_RUNS);
@@ -148,7 +182,7 @@ pub(super) fn start_mods(app: Arc<SharedApp>, manual: bool) -> Result<()> {
         let job = app.job.lock().unwrap();
         if manual {
             anyhow::ensure!(!job.running, "Magnolia is still busy. Try again in a moment.");
-            super::client::resume(&app)?;
+            return super::client::resume(&app);
         }
         anyhow::ensure!(!super::client::stopped(&app), "Mods pausados.");
         *app.patcher_active.lock().unwrap() = true;
@@ -161,6 +195,13 @@ pub(super) fn spawn_restore_job(app: Arc<SharedApp>) -> Result<()> {
     spawn_restore_job_saying(app, Vec::new())
 }
 
+pub(super) fn pause_after_failed_restore(app: &SharedApp) {
+    if let Err(err) = super::client::pause(app) {
+        log::error(format!("Não foi possível salvar a pausa: {err:#}"));
+        super::integrity::lock(app);
+    }
+}
+
 /// [`spawn_restore_job`], with something to tell the user once the files are back.
 pub(super) fn spawn_restore_job_saying(app: Arc<SharedApp>, notices: Vec<String>) -> Result<()> {
     restore_mods(app, notices, false)
@@ -170,6 +211,15 @@ pub(super) fn restore_mods(app: Arc<SharedApp>, notices: Vec<String>, manual: bo
     if is_league_running() {
         bail!(LEAGUE_RUNS);
     }
+    restore_when_idle(app, notices, manual, is_league_running)
+}
+
+pub(super) fn restore_when_idle(
+    app: Arc<SharedApp>,
+    notices: Vec<String>,
+    manual: bool,
+    playing: impl Fn() -> bool + Send + 'static,
+) -> Result<()> {
     {
         let mut job = app.job.lock().unwrap();
         // Refused: the patcher stays on, as its mods stay in the game.
@@ -185,10 +235,21 @@ pub(super) fn restore_mods(app: Arc<SharedApp>, notices: Vec<String>, manual: bo
     }
 
     run_job(app, move |app| {
+        // Recovery can begin before the match watcher is started, even without consent.
+        if playing() {
+            super::last_match::confirm_match(app, std::time::SystemTime::now());
+            app.job.lock().unwrap().step = "Aguardando o fim da partida para restaurar os arquivos…".into();
+            while playing() {
+                super::reports::hold_game();
+                thread::sleep(std::time::Duration::from_millis(500));
+            }
+            super::last_match::game_ended(app);
+            app.job.lock().unwrap().step = "Restoring stock files…".into();
+        }
         note_last_match(app);
         let files = app.files_alone();
         // Automated recovery runs once. Manual and match-end callers manage their own retries.
-        let mut restored = restore_all(&app.state_dir);
+        let mut restored = restore_checked(&app.state_dir);
         if !notices.is_empty() {
             for _ in 1..super::close::TRIES {
                 if restored.is_ok() {
@@ -198,32 +259,21 @@ pub(super) fn restore_mods(app: Arc<SharedApp>, notices: Vec<String>, manual: bo
                 if is_league_running() {
                     break;
                 }
-                restored = restore_all(&app.state_dir);
+                restored = restore_checked(&app.state_dir);
             }
+        }
+        if matches!(&restored, Ok((_, warnings)) if warnings.is_empty()) {
+            *app.missing.lock().unwrap() = None;
+            *app.patch_notice.lock().unwrap() = None;
+            app.clear_mod_notes();
+        } else {
+            pause_after_failed_restore(app);
         }
         drop(files);
-        match restored {
-            Ok(warnings) => {
-                *app.patch_notice.lock().unwrap() = None;
-                if read_active_mods(&app.state_dir).is_empty() {
-                    app.clear_mod_notes();
-                }
-                let mut job = app.job.lock().unwrap();
-                job.last_ok = Some(if warnings.is_empty() {
-                    "Patcher stopped — no pending restoration records.".to_string()
-                } else {
-                    "Patcher stopped — some files were skipped. Repair League in the Riot Client.".to_string()
-                });
-                job.warnings = warnings;
-                job.notices = notices;
-                job.end();
-            }
-            Err(e) => {
-                let mut job = app.job.lock().unwrap();
-                job.problems = vec![Problem::stopped(&e)];
-                job.end();
-            }
-        }
+        app.job.lock().unwrap().finish_restore(restored, notices);
     });
     Ok(())
 }
+
+#[cfg(test)]
+mod confirmation_tests;

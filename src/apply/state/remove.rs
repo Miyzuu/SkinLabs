@@ -1,13 +1,17 @@
 //! Taking mods off the game again: all of them, or one from the middle of the stack.
 
-use super::restore::{restore_records, RecordKey, RestoreRun};
+use super::container::{read_at, sha256_bytes, wad_layout};
+use super::quarantine::restore_records;
+use super::restore::{RecordKey, RestoreRun};
 use super::schema::{state_file, write_state};
 use super::*;
 use crate::files::norm_path;
-use anyhow::{bail, Result};
+use crate::formats::wad;
+use anyhow::{bail, ensure, Context, Result};
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, File};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Refuse to restore when the League folder the mods were applied to is gone (e.g. an unplugged
 /// drive): every target would read as missing and every backup would be dropped.
@@ -60,11 +64,8 @@ fn keep_failed(mut state: ActiveState, run: &RestoreRun) -> ActiveState {
     state
 }
 
-/// Restore every applied mod and delete the state. Each backup is written back only if its target
-/// still holds what Magnolia wrote (or an interrupted write of it); targets the game changed since
-/// (patch, repair) are left alone and their stale backups dropped. Returns one warning per skipped
-/// target. Records that cannot be restored (missing or damaged backup, I/O error) do not stop the
-/// others: they stay in the state with their backups, and the call fails listing them.
+/// Restore independent records and delete the state only on full success. Unknown contents
+/// are left untouched. Unresolved records and their backups stay pending for verification.
 pub fn restore_all(state_dir: &Path) -> Result<Vec<String>> {
     let Some(state) = load_state(state_dir)? else {
         println!("No restoration records found. Game integrity was not checked.");
@@ -75,20 +76,110 @@ pub fn restore_all(state_dir: &Path) -> Result<Vec<String>> {
     }
     ensure_game_reachable(&state, state_dir)?;
     let st_path = state_file(state_dir);
-    let run = restore_records(Path::new(&state.game_dir), &state.replaced_wads, &state.patched_slots);
+    let run = restore_records(state_dir, Path::new(&state.game_dir), &state.replaced_wads, &state.patched_slots)?;
+    history::restoration(state_dir, &state.mods_list(), &state.replaced_wads, &state.patched_slots, &run);
     if run.failures.is_empty() {
         fs::remove_file(&st_path)?;
+        run.drop_obsolete(None);
     } else {
-        write_state(&st_path, &keep_failed(state, &run))?;
+        let remaining = keep_failed(state, &run);
+        write_state(&st_path, &remaining)?;
+        run.drop_obsolete(Some(&remaining));
     }
-    run.drop_obsolete();
     let res = run.result();
     match &res {
-        Ok(w) if w.is_empty() => println!("Restoration finished for the recorded changes only."),
-        Ok(w) => println!("Restore finished; {} target(s) skipped because the game changed them.", w.len()),
+        Ok(_) => println!("Restoration finished for the recorded changes only."),
         Err(_) => println!("Restore incomplete: some files could not be restored (see the error)."),
     }
     res
+}
+
+/// After the user repaired League: restore what still can be, then set aside the records of files the
+/// Riot Client replaced, which no backup fits any more. Refused while a file may still hold what a mod wrote,
+/// or is damaged. The records and backups are moved to a folder of their own, never deleted.
+/// `game_dir`, of the settings, is where to look when League moved, or when only the quarantine is left.
+pub(crate) fn set_aside_after_repair(state_dir: &Path, game_dir: &str) -> Result<()> {
+    let restored = restore_all(state_dir);
+    let pending = [state_dir.join("quarantine.json"), state_file(state_dir)];
+    if !pending.iter().any(|f| f.exists()) {
+        return Ok(());
+    }
+    let (mut wads, mut slots) = super::quarantine::records(state_dir)?;
+    let installed = |dir: &str| Path::new(dir).join("DATA").join("FINAL").is_dir();
+    let mut game = game_dir.to_string();
+    if let Some(state) = load_state(state_dir)? {
+        if installed(&state.game_dir) {
+            game = state.game_dir;
+        }
+        wads.extend(state.replaced_wads);
+        slots.extend(state.patched_slots);
+    }
+    ensure!(installed(&game), "The League folder ({game}) cannot be found");
+    ensure_not_ours(Path::new(&game), &wads, &slots).with_context(|| match restored {
+        Err(e) => format!("{e:#}"),
+        Ok(_) => "restore incomplete".into(),
+    })?;
+    let aside = state_dir.join(format!("reparado-{}", SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis()));
+    fs::create_dir(&aside)?;
+    // The state goes last: until then, everything can be tried again.
+    for file in [state_dir.join("backups")].iter().chain(&pending).filter(|f| f.exists()) {
+        fs::rename(file, aside.join(file.file_name().context("no name")?))
+            .with_context(|| format!("cannot set aside {}", file.display()))?;
+    }
+    Ok(())
+}
+
+/// Every recorded file is a whole WAD again, without what a mod wrote. A write that was cut short matches no
+/// checksum, but leaves the layout as it was: such a file was not replaced either. A file that is gone holds
+/// nothing: a patch or another language of the game may do without it.
+fn ensure_not_ours(game: &Path, wads: &[ReplacedWadBackup], slots: &[PatchedSlotBackup]) -> Result<()> {
+    const UNKNOWN: &str = "cannot be verified: its record is of an older version. Repair League, then delete";
+    let mut layouts: HashMap<&str, String> = HashMap::new();
+    for rel in wads.iter().map(|r| &r.target_rel).chain(slots.iter().map(|p| &p.target_rel)) {
+        if layouts.contains_key(rel.as_str()) {
+            continue;
+        }
+        let path = game.join(rel);
+        if !path.try_exists()? {
+            continue;
+        }
+        let len = fs::metadata(&path)?.len();
+        let toc = wad::read_toc(&path).with_context(|| format!("{rel} is damaged"))?;
+        ensure!(toc.iter().all(|e| e.off as u64 + e.csz as u64 <= len), "{rel} is truncated");
+        layouts.insert(rel, wad_layout(&path)?);
+    }
+    for rw in wads {
+        let rel = &rw.target_rel;
+        let Some(layout) = layouts.get(rel.as_str()) else { continue };
+        let sha = sha256_file(&game.join(rel))?;
+        if sha == rw.orig_sha256 {
+            continue;
+        }
+        ensure!(!rw.ours_sha(&sha) && rw.built_layout != *layout, "{rel} still holds a mod");
+        let known = !(rw.built_layout.is_empty() && rw.built_sha256.is_empty());
+        ensure!(known, "{rel} {UNKNOWN} active_state.json and quarantine.json");
+    }
+    for ps in slots {
+        let rel = &ps.target_rel;
+        let Some(layout) = layouts.get(rel.as_str()) else { continue };
+        let mut file = File::open(game.join(rel))?;
+        let end = ps.slot_offset.checked_add(ps.slot_csz as u64).context("invalid slot range")?;
+        if end > file.metadata()?.len() {
+            continue;
+        }
+        let sha = sha256_bytes(&read_at(&mut file, ps.slot_offset, ps.slot_csz)?);
+        ensure!(sha != ps.written_sha256, "{rel} still holds a mod");
+        // Of a slot written twice, only the first backup is of the game.
+        let same =
+            |o: &&PatchedSlotBackup| norm_path(&o.target_rel) == norm_path(rel) && o.slot_offset == ps.slot_offset;
+        if slots.iter().filter(same).any(|o| o.orig_chunk_sha256 == sha) {
+            continue;
+        }
+        ensure!(ps.wad_layout != *layout, "{rel} still holds a part of a mod");
+        let known = !(ps.wad_layout.is_empty() && ps.written_sha256.is_empty());
+        ensure!(known, "{rel} {UNKNOWN} active_state.json and quarantine.json");
+    }
+    Ok(())
 }
 
 /// Whether a record of the mod `owns` matches was followed, on the same WAD, by another mod's
@@ -140,8 +231,7 @@ fn can_leave_alone(state: &ActiveState, owns: &dyn Fn(&str) -> bool) -> bool {
 /// Take one mod off without touching the others: only its patched slots and the containers no other mod
 /// has files in are restored. Returns whether it was removed (`false`: another mod depends on bytes it
 /// wrote, or an older state does not say whose they are, so the caller has to restore everything and
-/// apply the others again), with one warning per target left alone because the game changed it. Records
-/// that cannot be restored stay in the state (the mod stays listed) and the call fails listing them.
+/// apply the others again). Unresolved records and their mod stay listed until verified.
 ///
 /// The mod is matched by path (by name only for legacy entries recorded without a path).
 pub fn remove_mod(state_dir: &Path, mod_path: &str, mod_name: &str) -> Result<(bool, Vec<String>)> {
@@ -187,7 +277,8 @@ pub fn remove_mod(state_dir: &Path, mod_path: &str, mod_name: &str) -> Result<(b
     let my_wads: Vec<ReplacedWadBackup> =
         state.replaced_wads.iter().zip(&leaving).filter(|(_, l)| **l).map(|(r, _)| r.clone()).collect();
     let my_slots: Vec<PatchedSlotBackup> = state.patched_slots.iter().filter(|p| owns(&p.owner_mod)).cloned().collect();
-    let run = restore_records(Path::new(&state.game_dir), &my_wads, &my_slots);
+    let run = restore_records(state_dir, Path::new(&state.game_dir), &my_wads, &my_slots)?;
+    history::restoration(state_dir, &mods, &my_wads, &my_slots, &run);
     let failed = !run.failures.is_empty();
 
     let mut leaving = leaving.into_iter();
@@ -215,11 +306,11 @@ pub fn remove_mod(state_dir: &Path, mod_path: &str, mod_name: &str) -> Result<(b
         set_mods(&mut state, left);
     }
     let st_path = state_file(state_dir);
-    if state.applied_mods.is_empty() {
+    if state.applied_mods.is_empty() && state.replaced_wads.is_empty() && state.patched_slots.is_empty() {
         fs::remove_file(&st_path)?;
     } else {
         write_state(&st_path, &state)?;
     }
-    run.drop_obsolete();
+    run.drop_obsolete(Some(&state));
     run.result().map(|w| (true, w))
 }

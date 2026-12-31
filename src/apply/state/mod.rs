@@ -20,9 +20,11 @@ mod backup;
 mod container;
 mod directives;
 mod dry_run;
+pub(crate) mod history;
 mod index;
 mod league;
 mod part;
+mod quarantine;
 mod query;
 mod remove;
 mod restore;
@@ -36,7 +38,7 @@ use container::{
     copy_to_new, read_slot_chunk, sha256_file_patched, slot_bytes, write_slots_in_place, write_stock_slot_patches,
     StateDirs,
 };
-pub(crate) use container::{ensure_container_cached, written_offsets, SlotWrite, StockSlotPatch};
+pub(crate) use container::{ensure_container_cached, sha256_file, written_offsets, SlotWrite, StockSlotPatch};
 pub(crate) use directives::{mod_content_id, AppliedRecord};
 pub use directives::{ApplyDirectives, ModDirectives, PartDirectives};
 use index::other_game_dir;
@@ -52,6 +54,7 @@ pub(crate) use query::{
     applied_by_another_copy, changed_files, game_patch_notice, lost_files, read_active_mods, read_applied_records,
     read_mods_in_game, read_skipped_files, state_problem,
 };
+pub(crate) use remove::set_aside_after_repair;
 pub use remove::{remove_mod, restore_all};
 use schema::{joined_names, read_state_lenient, remove_file_quiet, state_file, write_state};
 pub(crate) use schema::{

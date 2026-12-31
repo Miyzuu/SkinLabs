@@ -26,7 +26,7 @@
       <div class="actions">
         <button id="patcherBtn" class="btn btn-outline" title="Liga ou desliga os mods no jogo">
           <span id="patcherIconWrap" style="display:inline-flex;align-items:center"></span>
-          <span id="patcherBtnText">Ligar mods</span>
+          <span id="patcherBtnText">Aguarde…</span>
         </button>
         <button id="themeBtn" class="btn btn-ghost btn-icon" title="Trocar o tema" aria-label="Trocar o tema"></button>
         <button id="folderBtn" aria-label="Pasta" title="Abrir pasta da biblioteca" class="btn btn-outline">
@@ -85,6 +85,10 @@
     <div class="toolbar">
       <div><h2>Biblioteca</h2><span id="countText" class="count-text"></span></div>
       <div class="toolbar-right">
+        <button id="healthBtn" class="btn btn-outline" aria-haspopup="dialog" aria-label="Saúde do jogo" title="Saúde do jogo" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
+          <span>Saúde do jogo</span>
+        </button>
         <input class="input" id="librarySearch" type="search" placeholder="Buscar mod ou campeão" aria-label="Buscar mod ou campeão" />
         <button id="reloadBtn" class="btn btn-ghost btn-xs btn-icon" title="Atualizar a lista" aria-label="Atualizar a lista">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
@@ -319,6 +323,36 @@
   </div>
 
   <!-- Settings Dialog -->
+  <div id="healthOverlay" class="overlay">
+    <div class="modal health" role="dialog" aria-modal="true" aria-labelledby="healthTitle" tabindex="-1">
+      <div class="modal-head">
+        <h2 id="healthTitle">Saúde do jogo</h2>
+        <button data-close class="btn btn-ghost btn-icon" aria-label="Fechar">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div id="healthState" role="status"></div>
+      <button id="healthRepaired" class="btn btn-outline btn-xs" hidden>Já reparei o LoL</button>
+      <p id="healthError" role="alert"></p>
+      <section aria-labelledby="healthCheckTitle">
+        <div class="health-row">
+          <h3 id="healthCheckTitle">Comparação atual dos arquivos</h3>
+          <button id="healthCheck" class="btn btn-outline btn-xs">Comparar arquivos</button>
+        </div>
+        <p>Calcula o SHA-256 dos WADs acompanhados pelo SkinLabs, incluindo os do histórico disponível. Quando há uma referência local compatível, registrada após reparo pelo Riot Client, compara os hashes. Use o Riot Client para a verificação oficial.</p>
+        <div id="healthResult" role="status"></div>
+      </section>
+      <section aria-labelledby="healthHistoryTitle">
+        <div class="health-row">
+          <h3 id="healthHistoryTitle">Histórico de alterações e restaurações</h3>
+          <button id="healthRefresh" class="btn btn-ghost btn-xs">Atualizar histórico</button>
+        </div>
+        <p>Mostra os registros por mod e o resultado das restaurações com backups do SkinLabs na data de cada operação.</p>
+        <div id="healthHistory" aria-live="polite"></div>
+      </section>
+    </div>
+  </div>
+
   <div id="settingsOverlay" class="overlay">
     <div class="modal settings" role="dialog" aria-modal="true" aria-label="Configurações" tabindex="-1">
       <div class="modal-head">
@@ -350,7 +384,7 @@
           <label class="setting"><span><b>Esconder skins oficiais que eu não tenho</b><small>Vale para o carrossel, a partir da próxima seleção de campeões.</small></span><input id="hideLocked" type="checkbox" class="toggle" /></label>
         </section>
         <section id="paneApp" role="tabpanel" aria-labelledby="tabApp" hidden>
-          <label class="setting"><span><b>Tirar os mods do jogo também ao sair do SkinLabs</b><small>Com o app aberto, os arquivos originais voltam ao fim de cada partida. O X só minimiza. Para sair, use o menu do perfil.</small></span><input id="stopOnClose" type="checkbox" class="toggle" /></label>
+          <p class="setting"><span><b>Restauração automática</b><small>Ao fim da partida, o SkinLabs restaura os arquivos alterados. Se você sair durante o jogo, o app aguarda o encerramento para restaurá-los.</small></span></p>
           <label class="setting"><span><b>Diminuir a qualidade das texturas quando um mod não couber</b><small>Só quando não há outro jeito. O cartão do mod diz o que mudou.</small></span><input id="reduceTextures" type="checkbox" class="toggle" /></label>
           <div class="setting"><span><b>SkinLabs <span id="appVersion"></span></b><small>Procura uma versão nova do aplicativo.</small></span><button id="checkUpdate" class="btn btn-outline">Procurar atualização</button></div>
         </section>
@@ -415,7 +449,10 @@
       <div class="risk-brand"><svg width="22" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3.5 5v6c0 5 4.3 9 8.5 11 4.2-2 8.5-6 8.5-11V5Z"/><path d="M12 7v5m0 4h.01"/></svg>SkinLabs</div>
       <h2 id="riskTitle">Antes de continuar</h2>
       <div id="riskInfo">
-        <p>Ao aceitar, o SkinLabs poderá aplicar automaticamente os mods habilitados na biblioteca. Se o Vanguard alertou sobre arquivos alterados, feche o SkinLabs e repare o LoL pelo Riot Client antes de continuar.</p>
+        <p>Os mods habilitados só são aplicados na seleção de campeões. Ao fim da partida, o SkinLabs tenta restaurar os arquivos alterados.</p>
+        <p><strong>Alerta de integridade do Vanguard</strong></p>
+        <p>Mods de interface (UX), efeitos visuais (VFX), mapa, locutor, narração e miscelânea podem provocar esse alerta. O risco também existe para skins personalizadas e cromas.</p>
+        <p>Se aparecer um alerta, mantenha os mods pausados e repare o LoL no Riot Client.</p>
         <p>O SkinLabs é um projeto independente da comunidade, sem vínculo com a Riot Games.</p>
         <p>Os Termos de Serviço da Riot proíbem mods não autorizados. Usar skins personalizadas com o SkinLabs pode resultar em <strong>suspensão ou banimento permanente da sua conta.</strong></p>
       </div>
@@ -433,7 +470,7 @@
       <div id="tutorialBody" aria-live="polite" aria-atomic="true" tabindex="0">
         <h2 id="tutorialTitle"></h2>
         <div id="tutorialDemo" hidden aria-hidden="true">
-          <span></span><span class="btn btn-outline">Aplicar agora</span>
+          <span></span>
           <span class="switch" aria-checked="true"><span class="switch-thumb"></span></span>
         </div>
         <p id="tutorialText"></p>
