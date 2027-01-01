@@ -95,7 +95,7 @@ fn recovered<T>(app: &SharedApp, result: Result<T>) -> Result<T> {
 /// mods that can't stay are turned off and `report` says why. `Err`: nothing could be decided, or the
 /// files can't be changed.
 pub(super) fn reconcile_once(app: &SharedApp, report: &mut Report) -> Result<String> {
-    anyhow::ensure!(app.allow_game_writes, "Aplicação desativada por segurança.");
+    anyhow::ensure!(app.allow_game_writes, super::client::DISABLED);
     let _files = app.files_alone();
     anyhow::ensure!(!super::client::stopped(app), "Mods pausados. Consulte Saúde do jogo no SkinLabs.");
     if is_league_running() {

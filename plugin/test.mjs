@@ -94,6 +94,7 @@ test('only says it is ready when it is', () => {
   assert.notEqual(said({ mods: [{ ...mod, applied: false }] }), 'Pronta.');
   assert.notEqual(said({ mods: [mod] }, { shows: false }), 'Pronta.');
   assert.match(said({ mods: [] }), /Nenhuma skin/);
+  assert.match(said({ mods: [mod], stopped: true, disabled: true }), /desativada temporariamente/);
 });
 
 test('finds the player', () => {

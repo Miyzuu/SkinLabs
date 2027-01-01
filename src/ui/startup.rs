@@ -102,7 +102,8 @@ pub(super) fn open(state_dir: &Path) -> Result<SharedApp> {
     patch_notice.iter().for_each(log::warn);
     let long_ago = Instant::now() - Duration::from_secs(10);
     Ok(SharedApp {
-        allow_game_writes: true,
+        // Off until the integrity alerts of Riot are solved: `true` allows mods again. Restoring ignores it.
+        allow_game_writes: false,
         catalog_note: Mutex::new(catalog_note(&catalog, &state_dir)),
         catalog: RwLock::new(catalog.into()),
         home: crate::user_state_dir(),

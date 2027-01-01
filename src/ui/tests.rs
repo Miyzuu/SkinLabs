@@ -1647,6 +1647,36 @@ fn integrity_lock_restores_and_refuses_manual_and_automatic_application() {
 }
 
 #[test]
+fn production_starts_with_game_writes_off() {
+    let (_, dir) = test_app("writes_off");
+    fs::write(dir.join("ui_settings.json"), r#"{"game_dir":"C:/nowhere","locale":"fr_FR"}"#).unwrap();
+    assert!(!super::startup::open(&dir).unwrap().allow_game_writes);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn with_game_writes_off_mods_only_turn_off_and_files_are_restored() {
+    let s = Applied::new("writes_off_restore");
+    let (mut app, dir) = app_with("writes_off_restore", &s);
+    Arc::get_mut(&mut app).unwrap().allow_game_writes = false;
+    assert!(post(&app, "/api/patcher/stop", b"{}").unwrap().is_ok());
+    assert!(finished(&app).problems.is_empty());
+    s.assert_stock();
+    let state = page_state(&app);
+    assert!(state["client"]["disabled"] == true && state["mods"][0]["enabled"] == true);
+    assert!(post(&app, "/api/patcher/start", b"{}").unwrap().is_err());
+    let set = |path: &str, key: &str, on: bool| {
+        post(&app, path, serde_json::json!({"id": "a", key: on}).to_string().as_bytes()).unwrap().is_ok()
+    };
+    assert!(set("/api/toggle", "enabled", false) && !set("/api/toggle", "enabled", true));
+    assert!(set("/api/offer", "available", false) && !set("/api/offer", "available", true));
+    let m = app.mods.lock().unwrap()[0].clone();
+    assert!(!m.enabled && !m.available);
+    s.assert_stock();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn desktop_cannot_apply_a_skin_or_bypass_selection() {
     assert!(!APP_JS.contains("confirm('Retomar os mods"));
     let s = Applied::new("desktop_only");

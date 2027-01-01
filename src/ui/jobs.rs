@@ -174,7 +174,7 @@ pub(super) fn spawn_apply_job(app: Arc<SharedApp>) -> Result<()> {
 pub(super) fn start_mods(app: Arc<SharedApp>, manual: bool) -> Result<()> {
     super::integrity::check(&app);
     super::integrity::ensure_applicable(&app)?;
-    anyhow::ensure!(app.allow_game_writes, "Aplicação desativada por segurança.");
+    anyhow::ensure!(app.allow_game_writes, super::client::DISABLED);
     if is_league_running() {
         bail!(LEAGUE_RUNS);
     }

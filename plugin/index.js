@@ -375,7 +375,7 @@ function translateSelection(body) {
   if (!asked?.selectedSkinId) return body;
   const mod = modOf(asked.selectedSkinId);
   if (!mod) {
-    if (wanted || offer?.mods?.some((m) => m.enabled)) setTimeout(() => choose(null, true));
+    if (!offer?.disabled && (wanted || offer?.mods?.some((m) => m.enabled))) setTimeout(() => choose(null, true));
     return body;
   }
   const official = officialFor(mod.skins, championId, selectedSkin, owned(rawSkins)) ?? selectedSkin;
@@ -507,6 +507,7 @@ export function status({ offer: o, message: m, working: w, late, shows }) {
   if (m) return [m, 'bad'];
   if (!o) return ['Procurando suas skins…', ''];
   if (o.integrity_locked) return ['Alerta de integridade. Mantenha os mods pausados e repare o LoL no Riot Client.', 'bad'];
+  if (o.disabled) return ['Ativação de skins desativada temporariamente.', 'bad'];
   if (o.stopped) return ['Mods pausados. Consulte Saúde do jogo no SkinLabs.', 'bad'];
   const on = o.mods.find((x) => x.enabled);
   if (w || o.busy) return [/download/i.test(o.step || '') ? 'Preparando… (baixando arquivos)' : 'Aplicando…', ''];

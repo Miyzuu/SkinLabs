@@ -1067,6 +1067,7 @@ main.container { display: grid; grid-template-columns: 198px minmax(0, 1fr); gap
 button.card-gear { width: 32px; height: 32px; }
 .switch { width: 42px; height: 32px; border-width: 5px 2px; background-clip: padding-box; }
 .switch[aria-checked="true"] { background-clip: padding-box; }
+.switch[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .switch-thumb { margin-left: 1px; }
 .switch[aria-checked="true"] .switch-thumb { transform: translateX(18px); }
 .switch-thumb { background: #fff; box-shadow: 0 2px 5px #0005; }

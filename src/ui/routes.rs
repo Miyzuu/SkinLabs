@@ -286,6 +286,9 @@ fn disable_all(app: &Arc<SharedApp>) -> Result<Value, Refused> {
 fn toggle(app: &Arc<SharedApp>, body: &Value) -> Result<Value, Refused> {
     let id = text(body, "id");
     let enabled = body.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+    if enabled && !app.allow_game_writes {
+        return Err(not_now(client::DISABLED));
+    }
     let active = *app.patcher_active.lock().unwrap();
     if active {
         unless_league_runs(app)?;

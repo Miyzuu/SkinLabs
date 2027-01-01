@@ -33,10 +33,12 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Version of SkinLabs. The one of the package stays that of the engine: it is part of its caches.
-pub const VERSION: &str = "0.3.12";
+pub const VERSION: &str = "0.3.13";
 
 /// Paths the page of the League client may ask for.
 pub(super) const PREFIX: &str = "/client/";
+/// Said when [`SharedApp::allow_game_writes`] is off.
+pub(super) const DISABLED: &str = "Ativação de mods desativada temporariamente.";
 const PLUGIN_JS: &str = include_str!("../../plugin/index.js");
 /// How long a download is waited for.
 const HUNT_TAKES: Duration = Duration::from_secs(15 * 60);
@@ -188,6 +190,9 @@ pub(super) fn choose(app: &Arc<SharedApp>, champion: &str, id: Option<&str>) -> 
 
 /// Offer the skin `id` in the champion select, or not. One that is not offered leaves the game too.
 pub(super) fn offer(app: &Arc<SharedApp>, id: &str, available: bool) -> Result<(), Refused> {
+    if available && !app.allow_game_writes {
+        return Err(not_now(DISABLED));
+    }
     let leaves = {
         let mods = app.mods.lock().unwrap();
         let m = mods.iter().find(|m| m.id == id).ok_or_else(|| invalid("this mod is no longer in the library"))?;
@@ -299,6 +304,7 @@ pub(super) fn skins_for(app: &SharedApp, champion: &str) -> Value {
         "problem": list(&job["problems"]).first().map(|p| p["text"].clone()),
         "notice": state["patch_notice"],
         "stopped": stopped(app),
+        "disabled": !app.allow_game_writes,
         "integrity_locked": integrity::locked(app),
         "playing": state["league_running"],
         "hide_locked": app.settings.lock().unwrap().look.hide_locked,
@@ -450,7 +456,7 @@ pub(super) fn refuse_when_stopped(app: &SharedApp) -> Result<(), Refused> {
         return Err(not_now(integrity::MESSAGE));
     }
     if !app.allow_game_writes {
-        return Err(not_now("Aplicação desativada por risco de banimento."));
+        return Err(not_now(DISABLED));
     }
     if stopped(app) {
         return Err(not_now("Mods pausados. Consulte Saúde do jogo no SkinLabs."));
@@ -670,6 +676,7 @@ pub(super) fn view(app: &SharedApp) -> Value {
         "plugin_problem": *app.client.plugin_problem.lock().unwrap(),
         "quarantined": integrity::quarantined(&app.state_dir),
         "stopped": stopped(app),
+        "disabled": !app.allow_game_writes,
         "integrity_locked": integrity::locked(app),
         "checking": checking.running.then(|| checking.now.clone()),
         "hunt": hunt.map(|h| json!({ "id": h.id, "found": h.found, "said": h.said })),

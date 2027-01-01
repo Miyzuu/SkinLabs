@@ -106,6 +106,9 @@ const TAGS = {
 const catLabel = (cat) => TAGS[cat] || categories().find(c => c.key === cat)?.label || '';
 // A skin is offered in the champion select, or not; the other mods are in the game, or not.
 const isOn = (m) => !!(m.is_skin ? m.available : m.enabled);
+const DISABLED = 'Ativação de mods desativada temporariamente.';
+const cantTurnOn = (m) => state.client.disabled && !isOn(m);
+const switchTitle = (m) => cantTurnOn(m) ? DISABLED : m.is_skin ? 'Mostrar na seleção de campeões' : 'Habilitar para a próxima seleção de campeões';
 
 // What the engine says, in Portuguese. What is not listed stays as it is.
 const PT = [
@@ -364,7 +367,8 @@ function renderPatcher(mods) {
   const patcherIcon = document.getElementById('patcherIconWrap');
   const patcherText = document.getElementById('patcherBtnText');
   const locked = state.client.integrity_locked || state.client.quarantined;
-  patcherBtn.disabled = localImporting || state.league_running || jobRunning || (locked && !canRestore());
+  const disabled = state.client.disabled;
+  patcherBtn.disabled = localImporting || state.league_running || jobRunning || ((locked || disabled) && !canRestore());
   const wantedIcon = jobRunning ? 'spin' : 'power';
   if (patcherIcon.dataset.icon !== wantedIcon) {
     patcherIcon.dataset.icon = wantedIcon;
@@ -375,12 +379,12 @@ function renderPatcher(mods) {
     patcherText.textContent = pt(state.job.step || 'Syncing…');
   } else if (canRestore()) {
     patcherBtn.className = 'btn btn-patcher-on';
-    patcherText.textContent = locked || !patcherOn ? 'Restaurar arquivos' : `Aplicados ao jogo (${activeCount})`;
+    patcherText.textContent = locked || disabled || !patcherOn ? 'Restaurar arquivos' : `Aplicados ao jogo (${activeCount})`;
     patcherBtn.title = 'Clique para tirar os mods e devolver os arquivos originais';
   } else {
     patcherBtn.className = 'btn btn-outline';
-    patcherText.textContent = locked ? 'Mods bloqueados' : state.client.stopped ? 'Retomar na seleção' : 'Pausar mods';
-    patcherBtn.title = locked ? 'Consulte Saúde do jogo para ver o alerta de integridade.' : state.client.stopped ? 'Permitir apenas na próxima seleção de campeões' : 'Pausar as próximas seleções';
+    patcherText.textContent = locked ? 'Mods bloqueados' : disabled ? 'Ativação desativada' : state.client.stopped ? 'Retomar na seleção' : 'Pausar mods';
+    patcherBtn.title = locked ? 'Consulte Saúde do jogo para ver o alerta de integridade.' : disabled ? DISABLED : state.client.stopped ? 'Permitir apenas na próxima seleção de campeões' : 'Pausar as próximas seleções';
   }
 
   document.getElementById('mendAllBtn').disabled = !mods.length || state.league_running || !!state.client.checking;
@@ -448,6 +452,7 @@ function renderHealth() {
   const title = locked ? 'Mods bloqueados por um alerta de integridade' :
     quarantined ? 'Restauração pendente de verificação' :
     state.state_error ? 'Estado da instalação indisponível' :
+    state.client.disabled ? (state.active_count ? 'Mods aplicados' : 'Ativação de mods desativada') :
     state.client.stopped ? 'Mods pausados' : state.active_count ? 'Mods aplicados' : 'Nenhum mod aplicado';
   const notes = [...fileWarnings];
   if (quarantined) notes.unshift('O SkinLabs não conseguiu confirmar a integridade de todos os arquivos. Os backups foram preservados. Repare o jogo no Riot Client e clique em Já reparei o LoL.');
@@ -503,13 +508,13 @@ healthCheck.onclick = async () => {
 };
 
 healthRepaired.onclick = async () => {
-  if (!confirm('O Riot Client já terminou de reparar o LoL? O bloqueio será removido e os mods continuarão pausados. Se você retomar os mods, o alerta pode voltar e sua conta pode ser banida.')) return;
+  if (!confirm('O Riot Client já terminou de reparar o LoL? O bloqueio será removido' + (state.client.disabled ? '. A ativação de mods continua desativada.' : ' e os mods continuarão pausados. Se você retomar os mods, o alerta pode voltar e sua conta pode ser banida.'))) return;
   unlocking = true;
   renderHealth();
   const done = await act('/api/repaired', {}, 'healthError');
   unlocking = false;
   renderHealth();
-  if (done) toast('Bloqueio removido. Os mods continuam pausados.');
+  if (done) toast('Bloqueio removido. ' + (state.client.disabled ? DISABLED : 'Os mods continuam pausados.'));
 };
 
 healthRefresh.onclick = async () => {
@@ -563,6 +568,7 @@ function renderBanners() {
   if (client.stopped && pauseNoticeDismissed !== (client.integrity_locked ? 'lock' : 'pause')) {
     const notice = client.integrity_locked
       ? '<strong>Mods bloqueados.</strong> O jogo indicou um erro de integridade. Repare o LoL no Riot Client antes de jogar.'
+      : client.disabled ? `<strong>${DISABLED}</strong> Estamos resolvendo os alertas de integridade do LoL. Suas escolhas continuam salvas.`
       : '<strong>Mods pausados.</strong> A pausa continua entre partidas e reinicializações até você clicar em Retomar na seleção. Após um alerta do Vanguard, repare o jogo pelo Riot Client e não religue os mods.';
     banners.push('<div class="banner banner-error" role="alert"><span>' + notice + '</span><button type="button" class="btn btn-ghost btn-icon" data-dismiss-pause aria-label="Fechar aviso de mods" title="Fechar aviso"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>');
   }
@@ -695,7 +701,11 @@ function updateCard(m) {
   if (!card) return;
   card.classList.toggle('enabled', isOn(m));
   const sw = card.querySelector('.switch');
-  if (sw) sw.setAttribute('aria-checked', String(isOn(m)));
+  if (sw) {
+    sw.setAttribute('aria-checked', String(isOn(m)));
+    sw.setAttribute('aria-disabled', String(cantTurnOn(m)));
+    sw.title = switchTitle(m);
+  }
   const dot = card.querySelector('.live-dot');
   if (dot) dot.style.display = m.applied ? '' : 'none';
   // Rebuilt only when its content changes (keeps an open popover open).
@@ -788,7 +798,7 @@ function renderCard(m) {
           </div>
         </div>
         <button class="btn btn-ghost btn-icon card-gear" title="Ajustes, conserto e versão nova" aria-label="Ajustes de ${esc(m.name)}" onclick="openModSettings('${esc(m.id)}')">${GEAR_SVG}</button>
-        <button class="switch" role="switch" aria-checked="${isOn(m)}" title="${m.is_skin ? 'Mostrar na seleção de campeões' : 'Habilitar para a próxima seleção de campeões'}" aria-label="${m.is_skin ? 'Mostrar na seleção' : 'Habilitar'} ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
+        <button class="switch" role="switch" aria-checked="${isOn(m)}" aria-disabled="${cantTurnOn(m)}" title="${switchTitle(m)}" aria-label="${m.is_skin ? 'Mostrar na seleção' : 'Habilitar'} ${esc(m.name)}" onclick="toggleMod('${esc(m.id)}')">
           <span class="switch-thumb"></span>
         </button>
       </div>
@@ -950,6 +960,7 @@ document.getElementById('modForm').onsubmit = async (e) => {
 window.toggleMod = async (id) => {
   const m = findMod(id);
   if (!m) return;
+  if (cantTurnOn(m)) return toast(DISABLED);
   const enabled = !isOn(m);
   if (enabled && m.category !== 'skin' && !confirm('Este mod pode provocar um alerta de integridade do Vanguard. Isso também pode ocorrer com skins personalizadas. Habilitar para a próxima seleção?')) return;
   const seq = ++toggleSeq;
@@ -1565,7 +1576,7 @@ const tutorial = document.getElementById('tutorial');
 const tutorialCard = document.getElementById('tutorialCard');
 const tutorialNext = document.getElementById('tutorialNext');
 const tutorialBack = document.getElementById('tutorialBack');
-const tutorialSteps = [
+let tutorialSteps = [
   ['Primeiros passos', '', 'Sua primeira skin no LoL',
     'Vamos conferir o jogo, importar uma skin da comunidade e encontrá-la na seleção de campeões. O destaque rosa mostra onde agir depois do tutorial.',
     'O guia não instala nada. Use as setas para navegar ou Esc para pular. Mods não autorizados podem resultar em banimento.'],
@@ -1634,6 +1645,8 @@ let previousArea, previousScroll;
 function startTutorial() {
   if (!state || dialog || localImporting || tutorial.open || document.getElementById('risk').open) return;
   tutorialStarted = true;
+  // The steps about turning mods on make no sense while that is disabled.
+  if (state.client.disabled) tutorialSteps = tutorialSteps.filter(([chapter, selector]) => selector !== '.card .switch' && !/^(Na |Conclusão)/.test(chapter));
   previousArea = document.querySelector('#tabs .active').dataset.tab;
   previousScroll = document.querySelector('.page').scrollTop;
   tutorial.showModal();
@@ -1671,7 +1684,7 @@ function showStep(index) {
   progress.value = index + 1;
   document.getElementById('tutorialTitle').textContent = title;
   document.getElementById('tutorialText').textContent = text;
-  document.getElementById('tutorialTip').textContent = tip;
+  document.getElementById('tutorialTip').textContent = (!index && state.client.disabled ? DISABLED + ' ' : '') + tip;
   tutorialBack.disabled = !index;
   tutorialNext.textContent = index === total - 1 ? 'Concluir tutorial' : 'Próxima etapa';
   document.getElementById('tutorialBody').scrollTop = 0;
