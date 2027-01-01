@@ -23,6 +23,7 @@ jobs:
         shell: pwsh
         run: |
           $env:CARGO_ENCODED_RUSTFLAGS = @(
+            "-Ctarget-feature=+crt-static" # replaces the flags of .cargo/config.toml
             "--remap-path-prefix=$HOME\.cargo\registry\src=crates"
             "--remap-path-prefix=$HOME\.rustup=rustup"
             "--remap-path-prefix=$PWD=skinlabs"
@@ -37,6 +38,7 @@ jobs:
         run: |
           foreach ($file in "SkinLabs.exe", "SkinLabs-Instalador.exe") {
             $binary = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path $file).Path))
+            if ($binary -match 'VCRUNTIME140(_1)?\.dll') { throw "$file needs the Visual C++ runtime" }
             if ($binary -notmatch 'requestedExecutionLevel level="asInvoker" uiAccess="false"' -or
                 $binary -match 'level="(requireAdministrator|highestAvailable)"') { throw "unexpected manifest in $file" }
           }
