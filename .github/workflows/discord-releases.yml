@@ -1,0 +1,107 @@
+name: Discord releases
+on:
+  release:
+    types: [published]
+  workflow_dispatch: {} # Check the integration without posting.
+  # Releases created with GITHUB_TOKEN do not trigger another release workflow.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: >-
+      (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'release' && github.event.release.author.login != 'github-actions[bot]') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check release and notify SkinLabs
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBHOOK: ${{ secrets.SKINLABS_FORUM_WEBHOOK }}
+        run: |
+          import datetime, json, os, uuid, urllib.request, urllib.parse
+
+          def request(url, data=None, mime="application/json"):
+              req = urllib.request.Request(url, data, {"Content-Type": mime, "User-Agent": "SkinLabs-Releases/1.0"})
+              if url.startswith("https://api.github.com/"):
+                  req.add_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  return json.load(response)
+
+          event = os.environ["GITHUB_EVENT_NAME"]
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              trigger = json.load(f)
+          webhook = os.environ["WEBHOOK"].strip()
+          channel = "1588297188755243058"
+          if request(webhook)["channel_id"] != channel:
+              raise RuntimeError("Unexpected Discord channel")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          endpoint = f"https://api.github.com/repos/{repo}/releases/"
+          if event == "release":
+              release = trigger["release"]
+          elif event == "workflow_run":
+              tag = trigger["workflow_run"]["head_branch"]
+              release = request(endpoint + "tags/" + urllib.parse.quote(tag, safe=""))
+          else:
+              release = request(endpoint + "latest")
+          if release["draft"] or release["prerelease"]:
+              print("Skipped draft or pre-release")
+              raise SystemExit
+          tag = release["tag_name"]
+          page = release["html_url"]
+          asset = next((a for a in release["assets"] if a["name"] == "SkinLabs-Instalador.exe"), None)
+          links = [{"type": 2, "style": 5, "label": "Notas da versão", "url": page}]
+          if asset:
+              links.insert(0, {"type": 2, "style": 5, "label": "Baixar instalador (.exe)", "url": asset["browser_download_url"]})
+          product = "SkinLabs para Windows"
+          title = f"{product} • {tag}"[:100]
+          date = datetime.datetime.fromisoformat(release["published_at"].replace("Z", "+00:00")).strftime("%d/%m/%Y")
+          image_url = f"https://raw.githubusercontent.com/{repo}/main/.github/skinlabs-library.png"
+          with urllib.request.urlopen(image_url, timeout=20) as response:
+              image = response.read()
+          if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+              raise ValueError("Expected a PNG preview")
+
+          def text(value):
+              return {"type": 10, "content": value}
+
+          summary = "### Primeiros passos\nInstale o app no Windows e use **Adicionar skin** para importar arquivos `.fantome` ou `.modpkg`. Em **Plugins**, confira quais extensões estão ativas."
+          notes = (release.get("body") or "").strip()
+          if notes:
+              summary = "### Novidades\n" + (notes if len(notes) <= 650 else notes[:647] + "…") + "\n\n" + summary
+          summary += "\n\n**Atenção** · Projeto independente, sem vínculo com a Riot. O uso de mods pode resultar em suspensão ou banimento. Se o Vanguard alertar sobre integridade, interrompa o uso e repare o jogo pelo Riot Client."
+          payload = {
+              "thread_name": title, "allowed_mentions": {"parse": []}, "flags": 32768,
+              "attachments": [{"id": 0, "filename": "preview.png"}],
+              "components": [
+                  {"type": 17, "accent_color": 0xf25196, "components": [
+                      text(f"## [{title}](<{page}>)\n*Organize skins e cromas da comunidade na sua biblioteca.*"),
+                      {"type": 12, "items": [{"media": {"url": "attachment://preview.png"}, "description": "Biblioteca real do SkinLabs com os mods pausados"}]},
+                      text(summary)
+                  ]},
+                  {"type": 17, "accent_color": 0x28b779, "components": [
+                      text(f"### 📥 Download • {tag}\n-# {product} • {date}"),
+                      {"type": 1, "components": links}
+                  ]}
+              ]
+          }
+          boundary = uuid.uuid4().hex
+          body = (
+              f'--{boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n'
+              f'{json.dumps(payload)}\r\n--{boundary}\r\nContent-Disposition: form-data; name="files[0]"; filename="preview.png"\r\n'
+              'Content-Type: image/png\r\n\r\n'
+          ).encode() + image + f'\r\n--{boundary}--\r\n'.encode()
+          if event == "workflow_dispatch":
+              print(f"Verified forum {channel}, {title}, {len(image)} PNG bytes, {len(links)} links. No post sent.")
+          else:
+              message = request(webhook + "?wait=true&with_components=true", body, "multipart/form-data; boundary=" + boundary)
+              print("Published Discord thread", message["channel_id"])
+
